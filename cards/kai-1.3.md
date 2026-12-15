@@ -211,6 +211,7 @@ print(res.answers["requires_security_approval"].selection)
 
 ## 8. Related Resources
 
+- **Kai 1 White Paper**: [github.com/hanzoai/papers/blob/main/kai/kai.pdf](https://github.com/hanzoai/papers/blob/main/kai/kai.pdf) · [papers.hanzo.ai](https://papers.hanzo.ai)
 - **API Documentation**: [docs.hanzo.ai/docs/decisions](https://docs.hanzo.ai/docs/decisions)
 - **Decision Recipes**: [docs.hanzo.ai/docs/guides/cookbook/recipes](https://docs.hanzo.ai/docs/guides/cookbook/recipes)
 - **Source Code**: [github.com/hanzoai/decision](https://github.com/hanzoai/decision)

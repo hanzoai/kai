@@ -88,5 +88,6 @@ Evaluated on long-context synthetic needles and document reasoning suites:
 
 ## 4. Related Resources
 
+- **Kai 1 White Paper**: [github.com/hanzoai/papers/blob/main/kai/kai.pdf](https://github.com/hanzoai/papers/blob/main/kai/kai.pdf) · [papers.hanzo.ai](https://papers.hanzo.ai)
 - **Documentation**: [docs.hanzo.ai/docs/decisions](https://docs.hanzo.ai/docs/decisions)
 - **Source Code**: [github.com/hanzoai/decision](https://github.com/hanzoai/decision)
