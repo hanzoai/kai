@@ -17,9 +17,12 @@ library_name: hanzo
 pipeline_tag: feature-extraction
 tags:
 - decision-intelligence
+- kai-1
+- kai-2
 - classification
 - modernbert
 - structured-prediction
+- calibrated-probabilities
 - agentic-ai
 - api-only
 metrics:
@@ -64,40 +67,53 @@ model-index:
       name: False Positive Rate
 ---
 
-# Kai: Decision Intelligence Model Card
+# Kai 1 & Kai 2: Decision Intelligence — Model Card
 
-> ⚠️ **API-only · Weights not distributed**  
-> Kai is Hanzo AI's flagship decision model. It is accessible globally via the Hanzo Decision API at `POST /v1/decisions`.  
-> For the open-weights foundation baseline, see [`hanzoai/kai-1-multilingual`](https://huggingface.co/hanzoai/kai-1-multilingual).
-
----
-
-## 1. Technical Overview
-
-Kai is an ultra-fast, calibrated decision encoder designed to evaluate multimodal evidence and output typed decision states without autoregressive token generation. By formulating decisions as joint cross-attention scoring over candidate options rather than token completion, Kai achieves:
-- **Order Invariance**: Zero coupling between option permutations (`flip.order = 0.0000`).
-- **Probabilistic Calibration**: Exact log-likelihood and multi-class Brier score optimization.
-- **Predictable Flat Pricing**: $0.021 per million input tokens, zero completion token surcharge.
-- **Ultra-low Latency**: 12.4 ms p50 on standard CPU nodes.
+> **Open API & Embedded C ABI Runtime · Weights Proprietary (Not Distributed)**  
+> **Kai** is Hanzo AI Research's typed decision intelligence family (**Kai 1** and **Kai 2**), accessible globally via `POST https://api.hanzo.ai/v1/decisions` and (for Kai 2) through the embedded native C ABI runtime (`hanzod`).  
+> Unlike **Zen** open-weight models co-developed with **Zoo Labs Foundation (501(c)(3))**, production Kai checkpoints are proprietary and not distributed. For the Apache 2.0 open-weight foundation encoder baseline, see [`hanzoai/kai-1-multilingual`](https://huggingface.co/hanzoai/kai-1-multilingual) ([`cards/kai-1-multilingual.md`](./cards/kai-1-multilingual.md)).
 
 ---
 
-## 2. Checkpoint Lineage & Available Versions
+## 1. Technical Overview & Role in the Hanzo Stack
 
-| Checkpoint | Status | Context | Weights SHA-256 | Description |
-|---|---|---|---|---|
-| **`kai-1.3`** | Production Default | 8K (32K YaRN) | `0834a74f2d140642a453373da09e5a128e3d...` | General decision engine, support triage, fraud scoring |
-| **`kai-1.4`** | Research Preview | 32,768 native | `c1856a77730f33781dd4ca662a629051d445...` | Extended long-context decision reasoning |
-| **`kai-1.5`** | Research Preview | 32,768 native | `37ef94ed68eed620c8940815654e5759ef50...` | Agentic tool-use qualification and DAG orchestration |
-| **`kai-1.6`** | Active Candidate | 32,768 native | Snapshot 600 | Consequence-grounded unified joint loss |
-| **`kai-1.7`** | Release Target | 32,768+ | In development | Unified Multimodal Decision Intelligence |
-| **`kai-1-multilingual`**| Open Weights | 8,192 native | Published on Hub | 256K vocabulary, 12 languages foundation encoder |
+Kai evaluates explicit evidence and outputs typed, calibrated decision distributions (`choice`, `score`, `noul`, and explicit abstention) without autoregressive prose generation. By scoring candidate options via joint cross-attention over explicit state rather than token completion, Kai achieves:
+
+- **Order Invariance:** Zero coupling between option permutations (`flip.order = 0.0000` on Kai 1.3).
+- **Probabilistic Calibration:** Exact log-likelihood and multi-class Brier score optimization.
+- **Predictable Flat Pricing:** $0.021 per million input tokens, zero completion token surcharge on hosted `/v1/decisions`.
+- **Ultra-low Latency:** 12.4 ms p50 on standard CPU nodes (Kai 1.3); embedded native C ABI execution via `hanzod` (Kai 2).
+
+Within the five-pillar Hanzo cognitive stack (**Enso 1 · Zen 1–7 · Kai 1–2 · Jin 2 · Sekai 1**):
+
+| Pillar | Role | Surface / Integration |
+|---|---|---|
+| **Kai 1–2** ([`hanzoai/kai`](https://github.com/hanzoai/kai)) | Calibrated typed decisions over explicit evidence (`choice`, `score`, `noul`, abstention) | `POST https://api.hanzo.ai/v1/decisions` & embedded C ABI (`hanzod`) |
+| **Enso 1** ([`hanzoai/enso`](https://github.com/hanzoai/enso)) | Learned per-request adaptive routing & training-free fan-out synthesis | `POST https://api.hanzo.ai/v1/chat/completions` |
+| **Zen 1–7** ([`hanzoai/zen7`](https://github.com/hanzoai/zen7)) | Open-weight generative reasoning, coding, multimodal & edge models (Apache 2.0, with Zoo Labs Foundation) | Hosted via `api.hanzo.ai` & local via `hanzo-engine` / Hanzo Desktop |
+| **Jin 2** ([`hanzoai/jin`](https://github.com/hanzoai/jin)) | Bounded one-step predictive latent dynamics (successor to Jin 1 I-JEPA / Saccade-JEPA) | Emits `hanzo.jin.kai_request` with mandatory `__jin_abstain__` and `execution_verified: false` |
+| **Sekai 1** ([`hanzo.ai/satori`](https://hanzo.ai/satori)) | Spatial world-state runtime | Planned **Jin 2 → Sekai 1** spatial world-state integration (**roadmap**) |
+
+---
+
+## 2. Model Family Index (Kai 1 & Kai 2)
+
+| Generation | Checkpoint / Model ID | Status | Surface / License | Card | Description |
+|---|---|---|---|---|---|
+| **Kai 2** | **`kai-2`** (`kai-2.0`) | Second-Generation | Hosted API + embedded C ABI (`hanzod`) · Proprietary weights | [`cards/kai-2.md`](./cards/kai-2.md) | Next-gen typed decision intelligence (`choice`, `score`, `noul`, explicit abstention); verified live with Jin 2 (`hanzo.jin.kai_request`) |
+| **Kai 1** | **`kai-1.3`** (`kai`, `kai-1`) | Production Default | Hosted API · Proprietary weights (`0834a74f2d140642a453373da09e5a128e3d...`) | [`cards/kai-1.3.md`](./cards/kai-1.3.md) | 8K (32K YaRN) general decision engine, support triage, fraud scoring |
+| **Kai 1** | **`kai-1.4`** | Research Preview | Hosted API · Proprietary weights (`c1856a77730f33781dd4ca662a629051d445...`) | [`cards/kai-1.4.md`](./cards/kai-1.4.md) | 32,768-token native long-context decision reasoning |
+| **Kai 1** | **`kai-1.5`** | Research Preview | Hosted API · Proprietary weights (`37ef94ed68eed620c8940815654e5759ef50...`) | [`cards/kai-1.5.md`](./cards/kai-1.5.md) | 32,768-token agentic tool-use qualification and DAG orchestration |
+| **Kai 1** | **`kai-1-multilingual`** | Open Weights | Hugging Face Hub · Apache 2.0 | [`cards/kai-1-multilingual.md`](./cards/kai-1-multilingual.md) | 322.1M, 256K vocabulary, 12-language ModernBERT foundation encoder (8,192 native) |
+| **Guard** | **`guard`** | Production Policy Gateway | Hosted API · Proprietary weights | [`cards/guard.md`](./cards/guard.md) | Deterministic policy gateway (`allow < ask < deny`) & prompt-injection defense |
 
 ---
 
 ## 3. Verified Benchmark Results
 
-All benchmarks are measured against official test suites and reproducible via `github.com/hanzoai/decision/tree/main/bench`:
+### Kai 1.3 Production Benchmarks
+
+All Kai 1.3 figures are measured against official test suites and reproducible via `github.com/hanzoai/decision/tree/main/bench`:
 
 | Evaluation Suite | Metric | Kai-1.3 | Jev 1.13 | Baseline Laya | Frontier LLM (GPT-4o) |
 |---|---|---|---|---|---|
@@ -109,14 +125,23 @@ All benchmarks are measured against official test suites and reproducible via `g
 | **Order Invariance** | Permutation Consistency | **1.0000** | 0.9420 | 1.0000 | 0.8850 |
 | **p50 Latency (CPU)** | Wall Clock Time | **12.4 ms** | 480 ms | 14.2 ms | 850 ms |
 
+### Kai 2 Live Jin 2 Integration Receipt
+
+Measured on held-out real Hanzo agent trajectories using `hanzo.jin.kai_request` with mandatory `__jin_abstain__` and `execution_verified: false` (see [`cards/kai-2.md`](./cards/kai-2.md)):
+
+| Evaluation | Metric | Kai 2 Measured Result |
+|---|---|---|
+| **Live Jin 2 → Kai 2 (`hanzo.jin.kai_request`)** | Valid Typed Responses | **20 / 20 (100.0%)** |
+| **Live Jin 2 → Kai 2 (`hanzo.jin.kai_request`)** | Accuracy (with conservative abstention) | **90.0%** |
+
 ---
 
 ## 4. API Contract & Integration
 
-### Endpoint
-`POST https://api.hanzo.ai/v1/decisions`
+### Endpoint & Authentication
+- **Endpoint:** `POST https://api.hanzo.ai/v1/decisions`
+- **Authentication:** Hanzo IAM (`https://hanzo.id`) Bearer token or scoped API key (`HANZO_API_KEY`; no static admin tokens)
 
-### Headers
 ```http
 Authorization: Bearer $HANZO_API_KEY
 Content-Type: application/json
@@ -124,7 +149,7 @@ Content-Type: application/json
 
 ### Supported Question Primitives
 1. **`boolean` / `noul`**: Binary decisions returning calibrated $\sigma(s(\text{true}) - s(\text{false}))$.
-2. **`choice`**: Categorical decisions evaluated over discrete options.
+2. **`choice`**: Categorical decisions evaluated over discrete options (with optional explicit abstention labels such as `__jin_abstain__`).
 3. **`score`**: Ordinal rankings evaluated over monotonic levels.
 
 ### cURL Example
@@ -169,9 +194,25 @@ console.log(decision.answers.churn_risk.probabilities)
 
 ---
 
-## 5. Hub & Registry Links
+## 5. Epistemic Boundaries & Limitations
 
-- **Hugging Face Hub**: [`huggingface.co/hanzoai/kai-1.3`](https://huggingface.co/hanzoai/kai-1.3)
-- **Interactive Playground**: [`huggingface.co/spaces/hanzoai/kai-playground`](https://huggingface.co/spaces/hanzoai/kai-playground)
-- **Documentation**: [docs.hanzo.ai/docs/decisions](https://docs.hanzo.ai/docs/decisions)
-- **Decision Recipes**: [docs.hanzo.ai/docs/guides/cookbook/recipes](https://docs.hanzo.ai/docs/guides/cookbook/recipes)
+- **Zero execution authority:** Kai probabilities and selections are advisory signals (`execution_verified: false` in Jin 2 integrations). Deterministic permission gates and authorization checks remain outside Kai.
+- **No prose generation:** Kai emits structured probabilities only; use **Enso 1** or **Zen 7** for generative reasoning.
+- **Zero-shot agentic stops on Kai 1.3:** As documented in [`README.md`](./README.md), Kai 1.3 is not reliable zero-shot for open-ended "is this coding task done / risky" hooks without task-specific training; use deterministic rules first and run hooks in `shadow` mode to collect evidence.
+- **Roadmap:** Public multi-suite Kai 2 benchmark publication and planned **Jin 2 → Sekai 1** spatial world-state integration remain roadmap items until independently verified.
+
+---
+
+## 6. Research Papers, Sibling Model Cards & Links
+
+- **White Papers:**
+  - **Papers Portal:** [papers.hanzo.ai](https://papers.hanzo.ai)
+  - **Kai 1 White Paper:** [github.com/hanzoai/papers/blob/main/kai/kai.pdf](https://github.com/hanzoai/papers/blob/main/kai/kai.pdf)
+  - **Kai 2 White Paper:** [github.com/hanzoai/papers/blob/main/kai/kai2.pdf](https://github.com/hanzoai/papers/blob/main/kai/kai2.pdf)
+- **Hanzo API & Docs:** [api.hanzo.ai](https://api.hanzo.ai) · [docs.hanzo.ai/docs/decisions](https://docs.hanzo.ai/docs/decisions) · [Decision Recipes](https://docs.hanzo.ai/docs/guides/cookbook/recipes)
+- **Hugging Face Hub:** [`huggingface.co/hanzoai/kai-1.3`](https://huggingface.co/hanzoai/kai-1.3) · [`huggingface.co/hanzoai/kai-1-multilingual`](https://huggingface.co/hanzoai/kai-1-multilingual) · **Playground:** [`huggingface.co/spaces/hanzoai/kai-playground`](https://huggingface.co/spaces/hanzoai/kai-playground)
+- **Sibling Model Cards:**
+  - **Enso 1 (Adaptive Routing & Synthesis):** [`hanzoai/enso/MODEL_CARD.md`](https://github.com/hanzoai/enso/blob/main/MODEL_CARD.md)
+  - **Jin 2 (Predictive Latent Dynamics):** [`hanzoai/jin/MODEL_CARD.md`](https://github.com/hanzoai/jin/blob/main/MODEL_CARD.md)
+  - **Zen 7 (Open-Weight Reasoning & MoE):** [`hanzoai/zen7/MODEL_CARD.md`](https://github.com/hanzoai/zen7/blob/main/MODEL_CARD.md)
+- **Support:** [dev@hanzo.ai](mailto:dev@hanzo.ai)
