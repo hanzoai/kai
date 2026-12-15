@@ -1,19 +1,19 @@
-# Kai 1 & Kai 2 Cookbook
+# Kai Cookbook
 
 [![Open in Hanzo](https://hanzo.app/badges/open-in-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/kai&ref=main&action=open) [![Edit with Hanzo](https://hanzo.app/badges/edit-with-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/kai&ref=main&action=edit) [![Deploy with Hanzo](https://hanzo.app/badges/deploy-with-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/hanzoai/kai&ref=main&action=deploy)
 
-**Kai** (**Kai 1** and **Kai 2**) is Hanzo AI Research's typed decision intelligence family. You send an explicit state (text, object, or array) and typed questions (`choice`, `score`, `noul`, with optional abstention); Kai answers each question with calibrated probabilities over the options you declared and writes no prose. Production Kai models are **open-API / proprietary weights** (in contrast to Apache 2.0 open-weight **Zen** models co-developed with Zoo Labs Foundation).
+**Kai** is Hanzo AI Research's typed decision intelligence engine. You send an explicit state (text, object, or array) and typed questions (`choice`, `score`, `noul`, with optional abstention); Kai answers each question with calibrated probabilities over the options you declared and writes no prose. Production Kai models are **open-API / proprietary weights** (in contrast to Apache 2.0 open-weight **Zen** models at [`huggingface.co/zenlm`](https://huggingface.co/zenlm) co-developed with Zoo Labs Foundation).
 
 - **Endpoint:** `POST https://api.hanzo.ai/v1/decisions` (and embedded native C ABI runtime `hanzod` for Kai 2)
 - **Models:** `kai` (`kai-1.3`), `kai-1.4`, `kai-1.5`, `kai-2` (`kai-2.0`), `guard`, plus `typesafe/jev-1.13`. Open-weight encoder baseline: `hanzoai/kai-1-multilingual` (Apache 2.0).
 - **Price:** $0.021 per million input tokens; output tokens are free. Jev costs $0.042.
 - **SDKs:** [`hanzoai` on PyPI](https://pypi.org/project/hanzoai/) and [`hanzoai` on npm](https://www.npmjs.com/package/hanzoai), both 8.5.704 here; [`Hanzo` on NuGet](https://www.nuget.org/packages/Hanzo) ([hanzo-csharp/sdk](https://github.com/hanzo-csharp/sdk)) and [`ai.hanzo:hanzo-java-cloud`](https://central.sonatype.com/artifact/ai.hanzo/hanzo-java-cloud) ([hanzo-java/sdk](https://github.com/hanzo-java/sdk)), both 8.5.1026
-- **Model Cards:** [Unified Kai 1 & Kai 2 Index](MODEL_CARD.md) · [`cards/kai-2.md`](cards/kai-2.md) (Kai 2) · [`cards/kai-1.3.md`](cards/kai-1.3.md) (Production) · [`cards/kai-1.4.md`](cards/kai-1.4.md) (32K) · [`cards/kai-1.5.md`](cards/kai-1.5.md) (Agentic) · [`cards/kai-1-multilingual.md`](cards/kai-1-multilingual.md) (Open Weights) · [`cards/guard.md`](cards/guard.md) (Guard) · [Hugging Face Hub](https://huggingface.co/hanzoai/kai-1.3)
-- **White Papers:** [papers.hanzo.ai](https://papers.hanzo.ai) · [Kai 1 (`kai.pdf`)](https://github.com/hanzoai/papers/blob/main/kai/kai.pdf) · [Kai 2 (`kai2.pdf`)](https://github.com/hanzoai/papers/blob/main/kai/kai2.pdf)
-- **Hanzo Cognitive Stack (Enso 1 · Zen 1–7 · Kai 1–2 · Jin 2 · Sekai 1):**
-  - [Enso 1 Model Card (`hanzoai/enso`)](https://github.com/hanzoai/enso/blob/main/MODEL_CARD.md) — learned per-request adaptive routing & fan-out synthesis
-  - [Zen 7 Model Card (`hanzoai/zen7`)](https://github.com/hanzoai/zen7/blob/main/MODEL_CARD.md) — open-weight generation (Apache 2.0, with Zoo Labs Foundation)
-  - [Jin 2 Model Card (`hanzoai/jin`)](https://github.com/hanzoai/jin/blob/main/MODEL_CARD.md) — bounded one-step latent dynamics, successor to Jin 1 I-JEPA / Saccade-JEPA (`hanzo.jin.kai_request` verified live with Kai 2: 20/20 valid typed responses, 90.0% accuracy with conservative abstention; planned Jin 2 → Sekai 1 spatial world-state integration on roadmap)
+- **Per-Model Cards:** [`cards/kai-2.md`](cards/kai-2.md) (Kai 2) · [`cards/kai-1.3.md`](cards/kai-1.3.md) (Kai 1.3) · [`cards/kai-1.4.md`](cards/kai-1.4.md) (Kai 1.4) · [`cards/kai-1.5.md`](cards/kai-1.5.md) (Kai 1.5) · [`cards/kai-1-multilingual.md`](cards/kai-1-multilingual.md) (Open Weights) · [`cards/guard.md`](cards/guard.md) (Guard) · [`MODEL_CARD.md`](MODEL_CARD.md) · [Hugging Face Hub](https://huggingface.co/hanzoai/kai-1.3)
+- **White Papers:** [papers.hanzo.ai](https://papers.hanzo.ai) · [Kai 1 (`kai/kai.pdf`)](https://github.com/hanzoai/papers/blob/main/kai/kai.pdf) · [Kai 2 (`kai2/kai2.pdf`)](https://github.com/hanzoai/papers/blob/main/kai2/kai2.pdf)
+- **Related Hanzo Models (Enso 1 · Zen 7 · Kai 2 · Jin 2 · Sekai 1):**
+  - [Enso 1 (`hanzoai/enso`)](https://github.com/hanzoai/enso/blob/main/MODEL_CARD.md) — learned per-request adaptive routing & fan-out synthesis
+  - [Zen 7 (`huggingface.co/zenlm`)](https://huggingface.co/zenlm) · [`hanzoai/zen7`](https://github.com/hanzoai/zen7/blob/main/MODEL_CARD.md) — open-weight generation (Apache 2.0, with Zoo Labs Foundation)
+  - [Jin 2 (`hanzoai/jin`)](https://github.com/hanzoai/jin/blob/main/MODEL_CARD.md) — bounded one-step latent dynamics, successor to Jin 1 I-JEPA / Saccade-JEPA (`hanzo.jin.kai_request` verified live with Kai 2: 20/20 valid typed responses, 90.0% accuracy with conservative abstention; planned Jin 2 → Sekai 1 spatial world-state integration on roadmap)
 
 ### Verified Production Benchmarks
 

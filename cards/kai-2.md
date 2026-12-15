@@ -66,14 +66,14 @@ Kai 2 evaluates caller-supplied evidence and emits typed, calibrated decision di
 
 ## 2. Role in the Hanzo Cognitive Stack
 
-Kai 2 is the decision layer within the five-pillar Hanzo cognitive stack (**Enso 1 · Zen 1–7 · Kai 1–2 · Jin 2 · Sekai 1**):
+Kai 2 is the decision layer alongside Hanzo AI's distinct models (**Enso 1**, **Zen 7**, **Kai 2**, **Jin 2**, and **Sekai 1**):
 
 | Pillar | Role | Relationship to Kai 2 |
 |---|---|---|
-| **Kai 1–2** ([`hanzoai/kai`](https://github.com/hanzoai/kai)) | Calibrated typed decisions over explicit evidence (`choice`, `score`, `noul`, abstention) | Production API (`POST /v1/decisions`) & embedded C ABI (`hanzod`) |
+| **Kai 2** ([`hanzoai/kai`](https://github.com/hanzoai/kai)) | Calibrated typed decisions over explicit evidence (`choice`, `score`, `noul`, abstention) | Production API (`POST /v1/decisions`) & embedded C ABI (`hanzod`) |
 | **Jin 2** ([`hanzoai/jin`](https://github.com/hanzoai/jin)) | Bounded one-step predictive latent dynamics (successor to Jin 1 I-JEPA / Saccade-JEPA) | Emits `hanzo.jin.kai_request` payloads with mandatory `__jin_abstain__` and `execution_verified: false` |
 | **Enso 1** ([`hanzoai/enso`](https://github.com/hanzoai/enso)) | Learned per-request adaptive routing & fan-out synthesis | Uses Kai decision margins and confidence gates; never delegated execution authority |
-| **Zen 1–7** ([`hanzoai/zen7`](https://github.com/hanzoai/zen7)) | Open-weight generative reasoning, coding, multimodal & edge models (Apache 2.0, with Zoo Labs Foundation) | Generates text, code, and tool plans; Kai supplies structured gating without prose |
+| **Zen 7** ([`huggingface.co/zenlm`](https://huggingface.co/zenlm) · [`hanzoai/zen7`](https://github.com/hanzoai/zen7)) | Open-weight generative reasoning, coding, multimodal & edge model (Apache 2.0, with Zoo Labs Foundation) | Generates text, code, and tool plans; Kai supplies structured gating without prose |
 | **Sekai 1** ([`hanzo.ai/satori`](https://hanzo.ai/satori)) | Spatial world-state runtime | Planned **Jin 2 → Sekai 1** spatial world-state integration (**roadmap**) |
 
 ---
@@ -106,9 +106,7 @@ Measured on held-out real Hanzo agent trajectories using the live `hanzo.jin.kai
 
 ## 5. Related Resources
 
-- **White Papers:**
-  - **Kai 2 White Paper:** [github.com/hanzoai/papers/blob/main/kai/kai2.pdf](https://github.com/hanzoai/papers/blob/main/kai/kai2.pdf) · [papers.hanzo.ai](https://papers.hanzo.ai)
-  - **Kai 1 White Paper:** [github.com/hanzoai/papers/blob/main/kai/kai.pdf](https://github.com/hanzoai/papers/blob/main/kai/kai.pdf)
-- **Family Index:** [`MODEL_CARD.md`](../MODEL_CARD.md) · [`README.md`](../README.md)
+- **Kai 2 White Paper:** [github.com/hanzoai/papers/blob/main/kai2/kai2.pdf](https://github.com/hanzoai/papers/blob/main/kai2/kai2.pdf) · [papers.hanzo.ai](https://papers.hanzo.ai)
+- **Repository:** [`README.md`](../README.md)
 - **Hanzo API & Docs:** [api.hanzo.ai](https://api.hanzo.ai) · [docs.hanzo.ai/docs/decisions](https://docs.hanzo.ai/docs/decisions)
-- **Sibling Model Cards:** [Enso 1 (`hanzoai/enso`)](https://github.com/hanzoai/enso/blob/main/MODEL_CARD.md) · [Jin 2 (`hanzoai/jin`)](https://github.com/hanzoai/jin/blob/main/MODEL_CARD.md) · [Zen 7 (`hanzoai/zen7`)](https://github.com/hanzoai/zen7/blob/main/MODEL_CARD.md)
+- **Related Models:** [Enso 1 (`hanzoai/enso`)](https://github.com/hanzoai/enso/blob/main/MODEL_CARD.md) · [Jin 2 (`hanzoai/jin`)](https://github.com/hanzoai/jin/blob/main/MODEL_CARD.md) · [Zen 7 (`huggingface.co/zenlm`)](https://huggingface.co/zenlm)

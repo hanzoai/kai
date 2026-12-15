@@ -80,5 +80,6 @@ Kai-1.5 was trained specifically for agentic environments to control tool select
 
 ## 4. Related Resources
 
+- **Kai 1 White Paper**: [github.com/hanzoai/papers/blob/main/kai/kai.pdf](https://github.com/hanzoai/papers/blob/main/kai/kai.pdf) · [papers.hanzo.ai](https://papers.hanzo.ai)
 - **Documentation**: [docs.hanzo.ai/docs/decisions](https://docs.hanzo.ai/docs/decisions)
 - **Source Code**: [github.com/hanzoai/decision](https://github.com/hanzoai/decision)
