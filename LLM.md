@@ -67,6 +67,14 @@ Facts below were measured against production on 2026-10-09 (`routing.checkpoint`
   acceptable options for choice, of level indices for score, a boolean for noul; a question
   absent from it has no obvious answer and is printed only), `run.py`, `run.ts` (identical
   across recipes), `README.md` (its request and checked answers copy the two JSON files).
+- `recipes/21_witness_acceptance_boundary/` + `recipes/rust/src/witness.rs`: pure-Rust
+  obstruction-aware Kai witness verifier (`HIP-1519`, `HIP-1518` §1.7/§4.3/§4.4,
+  `ZIP-0903..0909`). Enforces the 6-verdict `EpistemicVerdict` policy (never promoting neural
+  plausibility to `FormallyVerified` without a pinned Lean 4 / Z3 / Cubical Agda / Rocq proof
+  receipt hash + zero-axiom check), `ZIP-0906` sheaf-descent overlap & cocycle gluing checks
+  (failing closed on `sheaf_overlap_obstruction`), and the `HIP-1519` verifier-evolution trust
+  boundary (rejecting self-proposed trust-root mutations without monotonic version increment +
+  human steward authorization tokens). Runs offline via `cargo test --manifest-path recipes/rust/Cargo.toml`.
 - `examples/claude-code/`: a Claude Code plugin (`.claude-plugin/plugin.json`, `hooks/hooks.json`,
   `hooks/kai.mjs`, `skills/kai/SKILL.md`). `.claude-plugin/marketplace.json` at the root makes
   the repo the marketplace `kai` (`/plugin install kai@kai`), not `hanzo`, so it cannot collide

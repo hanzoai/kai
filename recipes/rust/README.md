@@ -59,18 +59,24 @@ Unlike rigid end-to-end Decision Programs (in [`examples/`](../examples)), **Rec
 ### 6. `recipes::gen` (Conversational Assistant & MCP Dispatch)
 * **`GenWorkflowRecipe`**: Stateful multi-turn conversational agent harness managing turn history, tool execution callbacks, and sync tokens for Hanzo Mission Control.
 
+### 7. `recipes::witness` (Obstruction-Aware Witness Verification & Sheaf-Descent Acceptance Boundary — `HIP-1519` · `ZIP-0903..0909`)
+* **`AcceptanceBoundary` & `EpistemicVerdict`**: Enforces the 6-verdict epistemic classification (`FormallyVerified`, `EmpiricallySupported`, `Unverified`, `Contradicted`, `OutsideFormalModel`, `RequiresHumanReview`) over Satori / Zoo witness artifacts. Never promotes neural plausibility to `FormallyVerified` without a pinned Lean 4, Z3, Cubical Agda, or Rocq proof receipt hash and a strict zero-axiom / zero-`sorry` check.
+* **`SheafDescentChecker` (`ZIP-0906`)**: Verifies pairwise overlap restriction agreement across distributed `HornCover` partial witnesses (plus optional compatibility $c_{ij}$ and triple-overlap cocycle coherence $\alpha_{ijk}$), failing closed with `sheaf_overlap_obstruction` / `sheaf_cocycle_obstruction` while preserving contributor attribution (`ZIP-0903`).
+* **`VerifierEvolutionBoundary` (`HIP-1519` / `HIP-1518` §4.3)**: Rejects any self-proposed update mutating acceptance criteria or the trust root without an explicit monotonic versioned trust-root increment, all mandatory evolution gates, and cryptographically bound human steward authorization tokens.
+* **`WitnessVerificationRecipe`**: Builds typed `POST /v1/decisions` payloads (`execution_verified: false`, `kernel_override_permitted: false`, `__kai_abstain__`) and composes Kai probabilities in tightening-only mode.
+
 ---
 
 ## Usage in Rust
 
-Add `recipes` to your `Cargo.toml`:
+Add `kai-recipes` to your `Cargo.toml`:
 ```toml
 [dependencies]
-recipes = { path = "recipes" }
+kai-recipes = { path = "recipes/rust" }
 ```
 
 ```rust
-use recipes::retail::{ShelfInventoryRecipe, ShelfSlotState};
+use kai_recipes::retail::{ShelfInventoryRecipe, ShelfSlotState};
 
 let slot = ShelfSlotState {
     aisle_id: "A12-SNACKS".into(),
@@ -89,7 +95,8 @@ let request_body = ShelfInventoryRecipe::build_request(&slot);
 
 ## Testing
 
-Run all recipes through the test suite:
+Run all recipes and the offline witness boundary example:
 ```bash
-cargo test -p recipes
+cargo test --manifest-path recipes/rust/Cargo.toml
+cargo run --manifest-path recipes/rust/Cargo.toml --example witness_boundary
 ```

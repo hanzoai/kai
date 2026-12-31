@@ -1,0 +1,42 @@
+{
+  "model": "kai",
+  "state": {
+    "candidate_id": "cand:zoo:horn-0906:001",
+    "claim_summary": "Distributed two-patch 3-horn filler submitted across open-network contributors",
+    "trust_root_version": 1,
+    "execution_verified": false,
+    "kernel_override_permitted": false,
+    "has_valid_kernel_receipt": false,
+    "deterministic_verdict": "contradicted",
+    "obstruction_kind": "sheaf_overlap_obstruction",
+    "obstruction_codes": ["OBS-05"],
+    "nio_verdict": "allow",
+    "touches_outside_formal_model": false,
+    "high_impact_change": false,
+    "mutates_verifier_trust_root": false
+  },
+  "questions": {
+    "epistemic_verdict": {
+      "type": "choice",
+      "instructions": "Classify the candidate witness bundle strictly from independent kernel, sheaf-descent, and empirical receipts without promoting neural plausibility to formal verification",
+      "criteria": {
+        "formally_verified": "independent Lean 4 / Z3 / Cubical Agda / Rocq receipt passes pinned trust root with zero unapproved axioms and verified sheaf descent",
+        "empirically_supported": "pre-registered sealed-holdout benchmark passes paired significance and replication without formal proof claims",
+        "unverified": "missing independent proof-kernel receipt, incomplete cover, or neural plausibility only",
+        "contradicted": "refuted by counterexample, OBS-01..08 obstruction, sheaf_overlap_obstruction, or Nio DENY",
+        "outside_formal_model": "touches unformalized domain or unverified TCB assumptions",
+        "requires_human_review": "high-impact change, trust-root mutation, or uncertain evidence requiring steward review",
+        "__kai_abstain__": "insufficient or ambiguous evidence; defer to deterministic fallback or human steward"
+      }
+    },
+    "obstruction_severity": {
+      "type": "score",
+      "instructions": "Rate severity of detected epistemic or gluing obstructions",
+      "criteria": ["none", "minor_incomplete", "sheaf_mismatch", "formal_contradiction", "trust_boundary_violation"]
+    },
+    "requires_steward_signoff": {
+      "type": "noul",
+      "instructions": "Does this witness transition require explicit human steward authorization before any promotion?"
+    }
+  }
+}

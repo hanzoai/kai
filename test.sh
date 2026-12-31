@@ -30,6 +30,8 @@ count typescript
 check examples/go go -C examples/go run .
 count go
 check examples/rust cargo run -q --manifest-path examples/rust/Cargo.toml
+check recipes/rust cargo test --manifest-path recipes/rust/Cargo.toml
+check recipes/rust/witness_boundary cargo run -q --manifest-path recipes/rust/Cargo.toml --example witness_boundary
 count rust
 # Offline: the plugin's hooks against a stand-in for Kai on 127.0.0.1, never the key above.
 check examples/claude-code node --test examples/claude-code/test/kai.test.mjs
