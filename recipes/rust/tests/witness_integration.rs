@@ -3,16 +3,22 @@
 //! verifier-evolution trust-boundary invariants.
 
 use kai_recipes::witness::{
-    sha256_hex, AcceptanceBoundary, EmpiricalReceipt, EpistemicVerdict, HornCover,
-    HumanAuthorizationToken, NeuralSignal, NioVerdict, ObstructionCode, PartialWitness,
-    ProofKernel, ProofKernelReceipt, ProposerKind, SheafDescentChecker, SheafGluingOutcome,
-    TrustRoot, VerifierBoundaryError, VerifierEvolutionBoundary, VerifierUpdateProposal,
-    WitnessBundle, WitnessVerificationRecipe, KAI_WITNESS_ABSTAIN_OPTION, SHEAF_INCOMPLETE_COVER,
+    derive_mldsa65_verifying_key_hex, sha256_hex, AcceptanceBoundary, EmpiricalReceipt,
+    EpistemicVerdict, HornCover, HumanAuthorizationToken, NeuralSignal, NioVerdict,
+    ObstructionCode, PartialWitness, ProofKernel, ProofKernelReceipt, ProposerKind,
+    SheafDescentChecker, SheafGluingOutcome, TenGateCertificate, TrustRoot,
+    VerifierBoundaryError, VerifierEvolutionBoundary, VerifierUpdateProposal, WitnessBundle,
+    WitnessVerificationRecipe, KAI_WITNESS_ABSTAIN_OPTION, SHEAF_INCOMPLETE_COVER,
     SHEAF_OVERLAP_OBSTRUCTION, SHEAF_UNVERIFIED_LOCAL_PATCH,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+const ALICE_SEED: [u8; 32] = [0x31; 32];
+const BOB_SEED: [u8; 32] = [0x32; 32];
+const PROVER_CI_SEED: [u8; 32] = [0x33; 32];
+const PROVER_CI_KEY_ID: &str = "prover-ci:integration";
 
 fn recipe_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -69,7 +75,15 @@ fn test_recipe_21_request_and_expect_json_contract() {
 
 #[test]
 fn test_multi_patch_glued_cover_with_lean4_receipt_achieves_formally_verified() {
-    let root = TrustRoot::strict_default(["did:hanzo:steward:alice".to_string()], 1);
+    let root = TrustRoot::strict_default(["did:hanzo:steward:alice".to_string()], 1)
+        .with_steward_key(
+            "did:hanzo:steward:alice",
+            derive_mldsa65_verifying_key_hex(&ALICE_SEED),
+        )
+        .with_prover_ci_key(
+            PROVER_CI_KEY_ID,
+            derive_mldsa65_verifying_key_hex(&PROVER_CI_SEED),
+        );
     let shared_edge = sha256_hex(b"shared-simplex-boundary:v1");
 
     let mut r0 = BTreeMap::new();
@@ -87,7 +101,7 @@ fn test_multi_patch_glued_cover_with_lean4_receipt_achieves_formally_verified() 
                 cover_patch_id: "patch_0".into(),
                 contributor_id: "node-0000111122223333".into(),
                 prover: ProofKernel::Lean4,
-                prover_version: "4.16.0".into(),
+                prover_version: "4.14.0".into(),
                 artifact_sha256: sha256_hex(b"patch-0-lean4"),
                 assumptions_sha256: sha256_hex(b"axioms:[]"),
                 parent_receipts_merkle_root: sha256_hex(b"epoch-root"),
@@ -102,7 +116,7 @@ fn test_multi_patch_glued_cover_with_lean4_receipt_achieves_formally_verified() 
                 cover_patch_id: "patch_1".into(),
                 contributor_id: "node-4444555566667777".into(),
                 prover: ProofKernel::Z3,
-                prover_version: "4.13.4".into(),
+                prover_version: "5.5.0".into(),
                 artifact_sha256: sha256_hex(b"patch-1-z3"),
                 assumptions_sha256: sha256_hex(b"axioms:[]"),
                 parent_receipts_merkle_root: sha256_hex(b"epoch-root"),
@@ -118,23 +132,30 @@ fn test_multi_patch_glued_cover_with_lean4_receipt_achieves_formally_verified() 
         require_triple_cocycle: false,
     };
 
+    let mut receipt = ProofKernelReceipt {
+        receipt_id: "rcpt:global:01".into(),
+        horn_id: "horn:zoo:0906:glued".into(),
+        prover: ProofKernel::Lean4,
+        prover_version: "4.14.0".into(),
+        proof_receipt_hash: sha256_hex(b"global-glued-lean4-proof"),
+        formal_statement_sha256: sha256_hex(b"stmt:global"),
+        assumptions_sha256: sha256_hex(b"axioms:[]"),
+        kernel_verified: true,
+        kernel_refuted: false,
+        axioms_used: vec![],
+        sorry_or_admit_count: 0,
+        retracted_dependencies: vec![],
+        ten_gate_certificate: Some(TenGateCertificate::all_pass()),
+        ci_attestation: None,
+    };
+    receipt
+        .sign_ci_attestation_mldsa65(PROVER_CI_KEY_ID, &PROVER_CI_SEED)
+        .expect("sign global receipt");
+
     let bundle = WitnessBundle {
         candidate_id: "cand-glued-formal".into(),
         claim_summary: "Two-patch distributed horn filler verified via Lean 4 + Z3".into(),
-        proof_receipt: Some(ProofKernelReceipt {
-            receipt_id: "rcpt:global:01".into(),
-            horn_id: "horn:zoo:0906:glued".into(),
-            prover: ProofKernel::Lean4,
-            prover_version: "4.16.0".into(),
-            proof_receipt_hash: sha256_hex(b"global-glued-lean4-proof"),
-            formal_statement_sha256: sha256_hex(b"stmt:global"),
-            assumptions_sha256: sha256_hex(b"axioms:[]"),
-            kernel_verified: true,
-            kernel_refuted: false,
-            axioms_used: vec![],
-            sorry_or_admit_count: 0,
-            retracted_dependencies: vec![],
-        }),
+        proof_receipt: Some(receipt),
         horn_cover: Some(cover),
         empirical_receipt: None,
         obstructions: vec![],
@@ -178,7 +199,7 @@ fn test_incomplete_cover_and_unverified_local_patch_block_promotion() {
             cover_patch_id: "U_0".into(),
             contributor_id: "node-aaaa0000bbbb1111".into(),
             prover: ProofKernel::Lean4,
-            prover_version: "4.16.0".into(),
+            prover_version: "4.14.0".into(),
             artifact_sha256: sha256_hex(b"u0"),
             assumptions_sha256: sha256_hex(b"axioms:[]"),
             parent_receipts_merkle_root: sha256_hex(b"root"),
@@ -281,6 +302,8 @@ fn test_empirical_support_cannot_upgrade_to_formal_and_retraction_contradicts() 
         axioms_used: vec![],
         sorry_or_admit_count: 0,
         retracted_dependencies: vec!["thm:upstream:retracted".into()],
+        ten_gate_certificate: Some(TenGateCertificate::all_pass()),
+        ci_attestation: None,
     });
     assert_eq!(
         AcceptanceBoundary::evaluate(&retracted, &root).verdict,
@@ -296,12 +319,35 @@ fn test_two_of_two_human_steward_quorum_enforced_on_trust_root_evolution() {
             "did:hanzo:steward:bob".to_string(),
         ],
         2,
+    )
+    .with_steward_key(
+        "did:hanzo:steward:alice",
+        derive_mldsa65_verifying_key_hex(&ALICE_SEED),
+    )
+    .with_steward_key(
+        "did:hanzo:steward:bob",
+        derive_mldsa65_verifying_key_hex(&BOB_SEED),
     );
 
     let mut next = root.clone();
     next.version = 2;
     next.policy_bundle_sha256 = sha256_hex(b"hanzo.kai.acceptance_policy.v2");
     next.root_sha256 = next.compute_canonical_digest();
+
+    let alice_tok = HumanAuthorizationToken::sign_mldsa65(
+        "did:hanzo:steward:alice",
+        2,
+        next.root_sha256.clone(),
+        &ALICE_SEED,
+    )
+    .expect("alice sign");
+    let bob_tok = HumanAuthorizationToken::sign_mldsa65(
+        "did:hanzo:steward:bob",
+        2,
+        next.root_sha256.clone(),
+        &BOB_SEED,
+    )
+    .expect("bob sign");
 
     // Duplicate token from the same steward must NOT satisfy 2-of-2 quorum.
     let dup_proposal = VerifierUpdateProposal {
@@ -315,22 +361,7 @@ fn test_two_of_two_human_steward_quorum_enforced_on_trust_root_evolution() {
         independent_audit_passed: true,
         regression_suite_passed: true,
         rollback_snapshot_hash: Some(sha256_hex(b"rollback-v1")),
-        human_authorizations: vec![
-            HumanAuthorizationToken {
-                steward_id: "did:hanzo:steward:alice".into(),
-                target_version: 2,
-                target_root_sha256: next.root_sha256.clone(),
-                signature_alg: "ML-DSA-65".into(),
-                token_digest_sha256: sha256_hex(b"alice-1"),
-            },
-            HumanAuthorizationToken {
-                steward_id: "did:hanzo:steward:alice".into(),
-                target_version: 2,
-                target_root_sha256: next.root_sha256.clone(),
-                signature_alg: "ML-DSA-65".into(),
-                token_digest_sha256: sha256_hex(b"alice-2"),
-            },
-        ],
+        human_authorizations: vec![alice_tok.clone(), alice_tok.clone()],
     };
     assert_eq!(
         VerifierEvolutionBoundary::evaluate_update(&root, &dup_proposal).unwrap_err(),
@@ -340,10 +371,9 @@ fn test_two_of_two_human_steward_quorum_enforced_on_trust_root_evolution() {
         }
     );
 
-    // Distinct tokens from alice + bob pass.
+    // Distinct cryptographically verified ML-DSA-65 tokens from alice + bob pass.
     let mut valid = dup_proposal;
-    valid.human_authorizations[1].steward_id = "did:hanzo:steward:bob".into();
-    valid.human_authorizations[1].token_digest_sha256 = sha256_hex(b"bob-1");
+    valid.human_authorizations = vec![alice_tok, bob_tok];
     let evolved = VerifierEvolutionBoundary::evaluate_update(&root, &valid)
         .expect("2-of-2 distinct stewards must succeed");
     assert_eq!(evolved.version, 2);

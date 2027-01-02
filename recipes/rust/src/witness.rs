@@ -22,11 +22,23 @@
 //!    without an explicit monotonic versioned trust-root increment, all mandatory evolution gates,
 //!    and cryptographically bound human steward authorization token(s).
 
+use ml_dsa::{
+    EncodedSignature, EncodedVerifyingKey, MlDsa65, Seed, Signature, SigningKey, VerifyingKey,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+
+/// FIPS 204 ML-DSA-65 encoded verifying key byte length.
+pub const MLDSA65_PUBLIC_KEY_BYTES: usize = 1952;
+/// FIPS 204 ML-DSA-65 encoded signature byte length.
+pub const MLDSA65_SIGNATURE_BYTES: usize = 3309;
+/// Canonical domain separator for human steward trust-root authorization signatures.
+pub const HUMAN_AUTH_SIGNING_DOMAIN: &str = "hanzo-kai-steward-auth-v1";
+/// Canonical domain separator for prover-CI proof-kernel receipt attestation signatures.
+pub const PROVER_CI_ATTESTATION_DOMAIN: &str = "hanzo-prover-ci-receipt-v1";
 
 /// Canonical obstruction kind identifier emitted when pairwise sheaf overlaps disagree.
 pub const SHEAF_OVERLAP_OBSTRUCTION: &str = "sheaf_overlap_obstruction";
@@ -176,7 +188,8 @@ impl ContributionKind {
     }
 }
 
-/// Versioned trust root pinning formal kernels, approved axioms, policy bundle, and human stewards.
+/// Versioned trust root pinning formal kernels, approved axioms, policy bundle,
+/// prover-CI attestation keys, and human steward ML-DSA-65 public keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrustRoot {
     /// Strictly monotonically increasing trust-root version.
@@ -185,22 +198,29 @@ pub struct TrustRoot {
     pub root_sha256: String,
     /// 64-hex lowercase SHA-256 digest of the active Kai/Nio policy bundle.
     pub policy_bundle_sha256: String,
-    /// Pinned prover kernel versions (e.g. `Lean4 -> "4.16.0"`, `Z3 -> "4.13.4"`).
+    /// Pinned prover kernel versions matching `hanzoai/proofs` (`Lean4 -> "4.14.0"`, `Z3 -> "5.5.0"`).
     pub pinned_kernels: BTreeMap<ProofKernel, String>,
     /// Explicitly approved axioms (empty by default for strict zero-axiom enforcement).
     pub approved_axioms: BTreeSet<String>,
     /// Authorized human steward principals (e.g. `did:hanzo:steward:alice`).
     pub authorized_stewards: BTreeSet<String>,
+    /// Pinned FIPS 204 ML-DSA-65 verifying keys (lowercase hex, 1952 bytes) keyed by `steward_id`.
+    #[serde(default)]
+    pub steward_public_keys: BTreeMap<String, String>,
+    /// Pinned FIPS 204 ML-DSA-65 verifying keys (lowercase hex, 1952 bytes) keyed by prover-CI `key_id`.
+    #[serde(default)]
+    pub prover_ci_public_keys: BTreeMap<String, String>,
     /// Minimum distinct steward authorizations required to evolve this trust root (`>= 1`).
     pub min_human_approvals: usize,
 }
 
 impl TrustRoot {
-    /// Constructs a default strict zero-axiom trust root pinned to Lean 4, Z3, Cubical Agda, and Rocq.
+    /// Constructs a default strict zero-axiom trust root pinned to Lean 4 (`4.14.0`),
+    /// Z3 (`5.5.0`), Cubical Agda (`2.7.0`), and Rocq (`9.0.0`), matching `hanzoai/proofs`.
     pub fn strict_default(stewards: impl IntoIterator<Item = String>, min_human_approvals: usize) -> Self {
         let mut pinned_kernels = BTreeMap::new();
-        pinned_kernels.insert(ProofKernel::Lean4, "4.16.0".to_string());
-        pinned_kernels.insert(ProofKernel::Z3, "4.13.4".to_string());
+        pinned_kernels.insert(ProofKernel::Lean4, "4.14.0".to_string());
+        pinned_kernels.insert(ProofKernel::Z3, "5.5.0".to_string());
         pinned_kernels.insert(ProofKernel::CubicalAgda, "2.7.0".to_string());
         pinned_kernels.insert(ProofKernel::Rocq, "9.0.0".to_string());
 
@@ -213,16 +233,63 @@ impl TrustRoot {
             pinned_kernels,
             approved_axioms: BTreeSet::new(),
             authorized_stewards,
+            steward_public_keys: BTreeMap::new(),
+            prover_ci_public_keys: BTreeMap::new(),
             min_human_approvals,
         };
         root.root_sha256 = root.compute_canonical_digest();
         root
     }
 
+    /// Registers a pinned FIPS 204 ML-DSA-65 verifying key (lowercase hex) for a human steward,
+    /// ensures the steward is in `authorized_stewards`, and updates `root_sha256`.
+    pub fn register_steward_key(
+        &mut self,
+        steward_id: impl Into<String>,
+        verifying_key_hex: impl Into<String>,
+    ) {
+        let id = steward_id.into();
+        self.authorized_stewards.insert(id.clone());
+        self.steward_public_keys.insert(id, verifying_key_hex.into());
+        self.root_sha256 = self.compute_canonical_digest();
+    }
+
+    /// Registers a pinned FIPS 204 ML-DSA-65 verifying key (lowercase hex) for a clean-room
+    /// prover-CI attester and updates `root_sha256`.
+    pub fn register_prover_ci_key(
+        &mut self,
+        key_id: impl Into<String>,
+        verifying_key_hex: impl Into<String>,
+    ) {
+        self.prover_ci_public_keys
+            .insert(key_id.into(), verifying_key_hex.into());
+        self.root_sha256 = self.compute_canonical_digest();
+    }
+
+    /// Builder variant of [`Self::register_steward_key`].
+    pub fn with_steward_key(
+        mut self,
+        steward_id: impl Into<String>,
+        verifying_key_hex: impl Into<String>,
+    ) -> Self {
+        self.register_steward_key(steward_id, verifying_key_hex);
+        self
+    }
+
+    /// Builder variant of [`Self::register_prover_ci_key`].
+    pub fn with_prover_ci_key(
+        mut self,
+        key_id: impl Into<String>,
+        verifying_key_hex: impl Into<String>,
+    ) -> Self {
+        self.register_prover_ci_key(key_id, verifying_key_hex);
+        self
+    }
+
     /// Computes a deterministic SHA-256 digest over the trust-root fields (excluding `root_sha256`).
     pub fn compute_canonical_digest(&self) -> String {
         let mut hasher = Sha256::new();
-        hasher.update(b"hanzo-kai-trust-root-v1\n");
+        hasher.update(b"hanzo-kai-trust-root-v2\n");
         hasher.update(self.version.to_string().as_bytes());
         hasher.update(b"\n");
         hasher.update(self.policy_bundle_sha256.as_bytes());
@@ -243,9 +310,137 @@ impl TrustRoot {
             hasher.update(steward.as_bytes());
             hasher.update(b"\n");
         }
+        for (steward, pk) in &self.steward_public_keys {
+            hasher.update(b"steward_pk:");
+            hasher.update(steward.as_bytes());
+            hasher.update(b"=");
+            hasher.update(pk.as_bytes());
+            hasher.update(b"\n");
+        }
+        for (key_id, pk) in &self.prover_ci_public_keys {
+            hasher.update(b"prover_ci_pk:");
+            hasher.update(key_id.as_bytes());
+            hasher.update(b"=");
+            hasher.update(pk.as_bytes());
+            hasher.update(b"\n");
+        }
         hasher.update(self.min_human_approvals.to_string().as_bytes());
         hex_lower(&hasher.finalize())
     }
+}
+
+/// Complete typed 10-gate formal verification certificate (`HIP-1519`).
+///
+/// Every gate is an explicit typed boolean field (zero `Vec` empty-list bypass), and all
+/// 10 gate bits are bound into the Prover-CI FIPS 204 `ML-DSA-65` attestation signature so
+/// raw caller-supplied booleans are never trusted without cryptographic verification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TenGateCertificate {
+    /// Gate 1 (`G1`): Zero `sorry` / `admit` / `Admitted` / `TRUSTME` proof holes.
+    pub g1_zero_sorry_or_admit: bool,
+    /// Gate 2 (`G2`): Zero custom or unapproved axioms (`#print axioms` / `Print Assumptions`).
+    pub g2_zero_unapproved_axioms: bool,
+    /// Gate 3 (`G3`): Exact 1-to-1 symbol correspondence between manifest claim and formal symbol.
+    pub g3_exact_symbol_correspondence: bool,
+    /// Gate 4 (`G4`): Executable negative controls fail closed (forged/tampered witnesses rejected).
+    pub g4_negative_controls_passed: bool,
+    /// Gate 5 (`G5`): Constructive non-vacuity witnesses inhabit declared structures.
+    pub g5_non_vacuity_witnessed: bool,
+    /// Gate 6 (`G6`): Independent secondary-prover cross-check agreed (e.g. Z3/cvc5/Kani/Verus).
+    pub g6_secondary_prover_crosscheck: bool,
+    /// Gate 7 (`G7`): Strict epistemic separation (formal vs empirical vs conjecture).
+    pub g7_epistemic_separation_verified: bool,
+    /// Gate 8 (`G8`): Reproducible offline clean-room build & deterministic receipt regeneration.
+    pub g8_reproducible_offline_build: bool,
+    /// Gate 9 (`G9`): Dependency graph acyclic with zero retracted or refuted transitive ancestors.
+    pub g9_dependency_graph_clean: bool,
+    /// Gate 10 (`G10`): Pinned prover-kernel binary digest & sandboxed CI isolation verified.
+    pub g10_pinned_kernel_sandbox_verified: bool,
+}
+
+impl TenGateCertificate {
+    /// Total number of mandatory verification gates enforced on every proof receipt.
+    pub const MANDATORY_GATE_COUNT: usize = 10;
+
+    /// Constructs a certificate with all 10 mandatory gates marked `true`.
+    pub fn all_pass() -> Self {
+        Self {
+            g1_zero_sorry_or_admit: true,
+            g2_zero_unapproved_axioms: true,
+            g3_exact_symbol_correspondence: true,
+            g4_negative_controls_passed: true,
+            g5_non_vacuity_witnessed: true,
+            g6_secondary_prover_crosscheck: true,
+            g7_epistemic_separation_verified: true,
+            g8_reproducible_offline_build: true,
+            g9_dependency_graph_clean: true,
+            g10_pinned_kernel_sandbox_verified: true,
+        }
+    }
+
+    /// Returns all 10 gates as ordered `(name, passed)` pairs.
+    pub fn gates(&self) -> [(&'static str, bool); Self::MANDATORY_GATE_COUNT] {
+        [
+            ("g1_zero_sorry_or_admit", self.g1_zero_sorry_or_admit),
+            ("g2_zero_unapproved_axioms", self.g2_zero_unapproved_axioms),
+            (
+                "g3_exact_symbol_correspondence",
+                self.g3_exact_symbol_correspondence,
+            ),
+            ("g4_negative_controls_passed", self.g4_negative_controls_passed),
+            ("g5_non_vacuity_witnessed", self.g5_non_vacuity_witnessed),
+            (
+                "g6_secondary_prover_crosscheck",
+                self.g6_secondary_prover_crosscheck,
+            ),
+            (
+                "g7_epistemic_separation_verified",
+                self.g7_epistemic_separation_verified,
+            ),
+            (
+                "g8_reproducible_offline_build",
+                self.g8_reproducible_offline_build,
+            ),
+            ("g9_dependency_graph_clean", self.g9_dependency_graph_clean),
+            (
+                "g10_pinned_kernel_sandbox_verified",
+                self.g10_pinned_kernel_sandbox_verified,
+            ),
+        ]
+    }
+
+    /// Returns `true` iff every single one of the 10 mandatory gates passed.
+    pub fn all_passed(&self) -> bool {
+        self.gates().into_iter().all(|(_, ok)| ok)
+    }
+
+    /// Returns the names of all gates that failed (`false`).
+    pub fn failed_gates(&self) -> Vec<String> {
+        self.gates()
+            .into_iter()
+            .filter(|&(_, ok)| !ok)
+            .map(|(name, _)| name.to_string())
+            .collect()
+    }
+
+    /// Canonical 10-character bitstring (`'1'` / `'0'`) embedded in Prover-CI signing preimages.
+    pub fn canonical_bits(&self) -> String {
+        self.gates()
+            .into_iter()
+            .map(|(_, ok)| if ok { '1' } else { '0' })
+            .collect()
+    }
+}
+
+/// Cryptographic FIPS 204 `ML-DSA-65` attestation emitted by a pinned clean-room prover-CI key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProverCiAttestation {
+    /// Pinned key identifier looked up in [`TrustRoot::prover_ci_public_keys`].
+    pub key_id: String,
+    /// Post-quantum signature algorithm (must be `"ML-DSA-65"`).
+    pub signature_alg: String,
+    /// Hex-encoded FIPS 204 ML-DSA-65 signature (3309 bytes = 6618 hex chars).
+    pub signature_hex: String,
 }
 
 /// Independent machine-checked proof-kernel receipt (`HIP-1519` §1.3 & §2.3).
@@ -271,6 +466,10 @@ pub struct ProofKernelReceipt {
     pub sorry_or_admit_count: u32,
     /// Upstream dependency IDs that have been retracted on the Science Ledger.
     pub retracted_dependencies: Vec<String>,
+    /// Mandatory complete typed 10-gate verification certificate (zero empty-list bypass).
+    pub ten_gate_certificate: Option<TenGateCertificate>,
+    /// Mandatory FIPS 204 `ML-DSA-65` attestation from a pinned prover-CI key in [`TrustRoot`].
+    pub ci_attestation: Option<ProverCiAttestation>,
 }
 
 /// Reasons a proof-kernel receipt failed formal verification checks.
@@ -289,6 +488,16 @@ pub enum FormalReceiptRejection {
     UnapprovedAxioms(Vec<String>),
     ContainsSorryOrAdmit(u32),
     RetractedDependencies(Vec<String>),
+    MissingTenGateCertificate,
+    IncompleteTenGateCertificate(Vec<String>),
+    MissingCiAttestation,
+    UnknownProverCiKey {
+        key_id: String,
+    },
+    InvalidCiAttestationSignature {
+        key_id: String,
+        reason: String,
+    },
 }
 
 impl fmt::Display for FormalReceiptRejection {
@@ -321,12 +530,88 @@ impl fmt::Display for FormalReceiptRejection {
             Self::RetractedDependencies(deps) => {
                 write!(f, "proof depends on retracted artifact(s): {}", deps.join(", "))
             }
+            Self::MissingTenGateCertificate => {
+                write!(f, "proof receipt missing mandatory typed 10-gate certificate")
+            }
+            Self::IncompleteTenGateCertificate(failed) => write!(
+                f,
+                "proof receipt failed mandatory 10-gate certificate gate(s): {}",
+                failed.join(", ")
+            ),
+            Self::MissingCiAttestation => {
+                write!(f, "proof receipt missing mandatory prover-CI ML-DSA-65 attestation")
+            }
+            Self::UnknownProverCiKey { key_id } => {
+                write!(f, "prover-CI attestation key `{key_id}` is not pinned in active TrustRoot")
+            }
+            Self::InvalidCiAttestationSignature { key_id, reason } => write!(
+                f,
+                "prover-CI attestation signature from `{key_id}` failed FIPS 204 ML-DSA-65 verification: {reason}"
+            ),
         }
     }
 }
 
 impl ProofKernelReceipt {
+    /// Builds the canonical UTF-8 payload signed by the clean-room prover-CI ML-DSA-65 key.
+    ///
+    /// Binds every security-critical receipt field AND all 10 typed gate bits so no caller
+    /// can tamper with `kernel_verified`, `prover_version`, `axioms_used`, `sorry_or_admit_count`,
+    /// or any gate boolean without invalidating the cryptographic attestation.
+    pub fn canonical_attestation_payload(&self) -> Option<Vec<u8>> {
+        let cert = self.ten_gate_certificate.as_ref()?;
+        let mut sorted_axioms = self.axioms_used.clone();
+        sorted_axioms.sort();
+        let mut sorted_retracted = self.retracted_dependencies.clone();
+        sorted_retracted.sort();
+        Some(
+            format!(
+                "{PROVER_CI_ATTESTATION_DOMAIN}\n{}\n{}\n{}@{}\n{}\n{}\n{}\nverified={}\nrefuted={}\nsorry={}\naxioms={}\nretracted={}\ngates={}",
+                self.receipt_id,
+                self.horn_id,
+                self.prover.prover_id(),
+                self.prover_version,
+                self.proof_receipt_hash,
+                self.formal_statement_sha256,
+                self.assumptions_sha256,
+                self.kernel_verified,
+                self.kernel_refuted,
+                self.sorry_or_admit_count,
+                sorted_axioms.join(","),
+                sorted_retracted.join(","),
+                cert.canonical_bits(),
+            )
+            .into_bytes(),
+        )
+    }
+
+    /// Signs this receipt (including its 10-gate certificate) with a deterministic FIPS 204
+    /// `ML-DSA-65` prover-CI signing key derived from `seed`.
+    pub fn sign_ci_attestation_mldsa65(
+        &mut self,
+        key_id: impl Into<String>,
+        seed: &[u8; 32],
+    ) -> Result<(), String> {
+        let payload = self
+            .canonical_attestation_payload()
+            .ok_or_else(|| "cannot sign receipt without ten_gate_certificate".to_string())?;
+        let sig_hex = sign_mldsa65_hex(&payload, seed)?;
+        self.ci_attestation = Some(ProverCiAttestation {
+            key_id: key_id.into(),
+            signature_alg: "ML-DSA-65".to_string(),
+            signature_hex: sig_hex,
+        });
+        Ok(())
+    }
+
     /// Validates this proof receipt against the pinned `TrustRoot` for `FormallyVerified` eligibility.
+    ///
+    /// Fails closed unless:
+    /// 1. The kernel verified without refutation, retracted deps, sorry holes, or unapproved axioms;
+    /// 2. The prover version matches `trust_root.pinned_kernels`;
+    /// 3. A complete typed 10-gate certificate is present with all 10 gates `true`; and
+    /// 4. A valid FIPS 204 `ML-DSA-65` attestation from a pinned prover-CI key in `trust_root`
+    ///    verifies over the canonical receipt + 10-gate payload.
     pub fn validate(&self, trust_root: &TrustRoot) -> Result<(), FormalReceiptRejection> {
         if self.kernel_refuted {
             return Err(FormalReceiptRejection::KernelRefuted);
@@ -372,6 +657,45 @@ impl ProofKernelReceipt {
         if !unapproved.is_empty() {
             return Err(FormalReceiptRejection::UnapprovedAxioms(unapproved));
         }
+
+        // Complete typed 10-gate certificate check (zero empty-list bypass).
+        let cert = self
+            .ten_gate_certificate
+            .as_ref()
+            .ok_or(FormalReceiptRejection::MissingTenGateCertificate)?;
+        if !cert.all_passed() {
+            return Err(FormalReceiptRejection::IncompleteTenGateCertificate(
+                cert.failed_gates(),
+            ));
+        }
+
+        // Cryptographic prover-CI ML-DSA-65 attestation verification against pinned TrustRoot key.
+        let att = self
+            .ci_attestation
+            .as_ref()
+            .ok_or(FormalReceiptRejection::MissingCiAttestation)?;
+        if att.signature_alg != "ML-DSA-65" {
+            return Err(FormalReceiptRejection::InvalidCiAttestationSignature {
+                key_id: att.key_id.clone(),
+                reason: format!("unsupported signature algorithm `{}` (expected ML-DSA-65)", att.signature_alg),
+            });
+        }
+        let pinned_pk_hex = trust_root
+            .prover_ci_public_keys
+            .get(&att.key_id)
+            .ok_or_else(|| FormalReceiptRejection::UnknownProverCiKey {
+                key_id: att.key_id.clone(),
+            })?;
+        let payload = self
+            .canonical_attestation_payload()
+            .ok_or(FormalReceiptRejection::MissingTenGateCertificate)?;
+        verify_mldsa65_hex(pinned_pk_hex, &payload, &att.signature_hex).map_err(|reason| {
+            FormalReceiptRejection::InvalidCiAttestationSignature {
+                key_id: att.key_id.clone(),
+                reason,
+            }
+        })?;
+
         Ok(())
     }
 }
@@ -918,15 +1242,81 @@ pub enum ProposerKind {
 }
 
 /// Cryptographically bound human steward authorization token for trust-root evolution.
+///
+/// Verified via real FIPS 204 `ML-DSA-65` signature verification over the canonical
+/// `(target_version, target_root_sha256, steward_id)` payload against the steward's pinned
+/// public key in [`TrustRoot::steward_public_keys`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HumanAuthorizationToken {
     pub steward_id: String,
     pub target_version: u64,
     pub target_root_sha256: String,
-    /// Post-quantum or hardware signature algorithm (e.g. `"ML-DSA-65"`).
+    /// Post-quantum signature algorithm (must be `"ML-DSA-65"`).
     pub signature_alg: String,
-    /// 64-hex lowercase SHA-256 digest of the steward's signed approval token.
-    pub token_digest_sha256: String,
+    /// Hex-encoded FIPS 204 ML-DSA-65 signature (3309 bytes = 6618 hex chars) over
+    /// [`Self::canonical_signing_payload`].
+    pub signature_hex: String,
+}
+
+impl HumanAuthorizationToken {
+    /// Builds the canonical UTF-8 payload binding `(target_version, target_root_sha256, steward_id)`.
+    pub fn canonical_signing_payload(&self) -> Vec<u8> {
+        format!(
+            "{HUMAN_AUTH_SIGNING_DOMAIN}\n{}\n{}\n{}",
+            self.target_version, self.target_root_sha256, self.steward_id
+        )
+        .into_bytes()
+    }
+
+    /// Signs a steward authorization token using deterministic FIPS 204 `ML-DSA-65`.
+    pub fn sign_mldsa65(
+        steward_id: impl Into<String>,
+        target_version: u64,
+        target_root_sha256: impl Into<String>,
+        seed: &[u8; 32],
+    ) -> Result<Self, String> {
+        let mut token = Self {
+            steward_id: steward_id.into(),
+            target_version,
+            target_root_sha256: target_root_sha256.into(),
+            signature_alg: "ML-DSA-65".to_string(),
+            signature_hex: String::new(),
+        };
+        let payload = token.canonical_signing_payload();
+        token.signature_hex = sign_mldsa65_hex(&payload, seed)?;
+        Ok(token)
+    }
+
+    /// Verifies this token against `trust_root` using FIPS 204 `ML-DSA-65`.
+    /// Fails closed if the steward is unauthorized, lacks a pinned public key, uses an
+    /// unsupported algorithm, supplies a forged/hex-only digest, or fails verification.
+    pub fn verify_against_trust_root(
+        &self,
+        trust_root: &TrustRoot,
+    ) -> Result<(), VerifierBoundaryError> {
+        if !trust_root.authorized_stewards.contains(&self.steward_id) {
+            return Err(VerifierBoundaryError::UnauthorizedSteward {
+                steward_id: self.steward_id.clone(),
+            });
+        }
+        let pinned_pk_hex = trust_root
+            .steward_public_keys
+            .get(&self.steward_id)
+            .ok_or_else(|| VerifierBoundaryError::UnauthorizedSteward {
+                steward_id: self.steward_id.clone(),
+            })?;
+        if self.signature_alg != "ML-DSA-65" {
+            return Err(VerifierBoundaryError::InvalidAuthorizationSignature {
+                steward_id: self.steward_id.clone(),
+            });
+        }
+        let payload = self.canonical_signing_payload();
+        verify_mldsa65_hex(pinned_pk_hex, &payload, &self.signature_hex).map_err(|_| {
+            VerifierBoundaryError::InvalidAuthorizationSignature {
+                steward_id: self.steward_id.clone(),
+            }
+        })
+    }
 }
 
 /// Candidate update $V_t \to V_{t+1}$ submitted to the Verifier-Evolution Trust Boundary.
@@ -1082,7 +1472,8 @@ impl VerifierEvolutionBoundary {
             );
         }
 
-        // 4. Verify human steward authorization tokens bound to `(proposed_version, proposed_root_sha256)`.
+        // 4. Verify human steward authorization tokens bound to `(proposed_version, proposed_root_sha256)`
+        //    with real FIPS 204 ML-DSA-65 cryptographic verification against pinned steward public keys.
         let mut valid_stewards: BTreeSet<&str> = BTreeSet::new();
         for token in &proposal.human_authorizations {
             if !current.authorized_stewards.contains(&token.steward_id) {
@@ -1097,13 +1488,7 @@ impl VerifierEvolutionBoundary {
                     steward_id: token.steward_id.clone(),
                 });
             }
-            if !is_approved_signature_alg(&token.signature_alg)
-                || !is_valid_sha256_hex(&token.token_digest_sha256)
-            {
-                return Err(VerifierBoundaryError::InvalidAuthorizationSignature {
-                    steward_id: token.steward_id.clone(),
-                });
-            }
+            token.verify_against_trust_root(current)?;
             valid_stewards.insert(token.steward_id.as_str());
         }
 
@@ -1607,6 +1992,77 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex_lower(&digest)
 }
 
+/// Derives the lowercase hex-encoded FIPS 204 `ML-DSA-65` verifying key (1952 bytes)
+/// from a 32-byte deterministic seed.
+pub fn derive_mldsa65_verifying_key_hex(seed: &[u8; 32]) -> String {
+    let sk = SigningKey::<MlDsa65>::from_seed(&Seed::from(*seed));
+    let vk_bytes = sk.expanded_key().verifying_key().encode();
+    hex_lower(vk_bytes.as_slice())
+}
+
+fn sign_mldsa65_hex(payload: &[u8], seed: &[u8; 32]) -> Result<String, String> {
+    let sk = SigningKey::<MlDsa65>::from_seed(&Seed::from(*seed));
+    let sig = sk
+        .expanded_key()
+        .sign_deterministic(payload, b"")
+        .map_err(|_| "ML-DSA-65 deterministic signing failed".to_string())?;
+    Ok(hex_lower(sig.encode().as_slice()))
+}
+
+fn verify_mldsa65_hex(
+    pubkey_hex: &str,
+    payload: &[u8],
+    signature_hex: &str,
+) -> Result<(), String> {
+    let pk_bytes = hex_decode(pubkey_hex).ok_or_else(|| "invalid pubkey hex encoding".to_string())?;
+    let pk_enc = EncodedVerifyingKey::<MlDsa65>::try_from(pk_bytes.as_slice()).map_err(|_| {
+        format!(
+            "invalid ML-DSA-65 public key length: expected {MLDSA65_PUBLIC_KEY_BYTES}, got {}",
+            pk_bytes.len()
+        )
+    })?;
+    let vk = VerifyingKey::<MlDsa65>::decode(&pk_enc);
+
+    let sig_bytes =
+        hex_decode(signature_hex).ok_or_else(|| "invalid signature hex encoding".to_string())?;
+    let sig_enc = EncodedSignature::<MlDsa65>::try_from(sig_bytes.as_slice()).map_err(|_| {
+        format!(
+            "invalid ML-DSA-65 signature length: expected {MLDSA65_SIGNATURE_BYTES}, got {}",
+            sig_bytes.len()
+        )
+    })?;
+    let sig = Signature::<MlDsa65>::decode(&sig_enc)
+        .ok_or_else(|| "malformed ML-DSA-65 signature encoding".to_string())?;
+
+    if !vk.verify_with_context(payload, b"", &sig) {
+        return Err("ML-DSA-65 signature verification rejected forged or tampered payload".to_string());
+    }
+    Ok(())
+}
+
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for &[hi_b, lo_b] in bytes.as_chunks::<2>().0 {
+        let hi = hex_nibble(hi_b)?;
+        let lo = hex_nibble(lo_b)?;
+        out.push((hi << 4) | lo);
+    }
+    Some(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 fn hex_lower(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -1617,13 +2073,16 @@ fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-fn is_approved_signature_alg(alg: &str) -> bool {
-    matches!(alg, "ML-DSA-65" | "ML-DSA-87" | "FIDO2-HARDWARE-PQC")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ALICE_SEED: [u8; 32] = [0x11; 32];
+    const BOB_SEED: [u8; 32] = [0x22; 32];
+    const MALLORY_SEED: [u8; 32] = [0x99; 32];
+    const PROVER_CI_SEED: [u8; 32] = [0x55; 32];
+    const ROGUE_CI_SEED: [u8; 32] = [0xAA; 32];
+    const PROVER_CI_KEY_ID: &str = "prover-ci:primary";
 
     fn default_trust_root() -> TrustRoot {
         TrustRoot::strict_default(
@@ -1633,14 +2092,26 @@ mod tests {
             ],
             1,
         )
+        .with_steward_key(
+            "did:hanzo:steward:alice",
+            derive_mldsa65_verifying_key_hex(&ALICE_SEED),
+        )
+        .with_steward_key(
+            "did:hanzo:steward:bob",
+            derive_mldsa65_verifying_key_hex(&BOB_SEED),
+        )
+        .with_prover_ci_key(
+            PROVER_CI_KEY_ID,
+            derive_mldsa65_verifying_key_hex(&PROVER_CI_SEED),
+        )
     }
 
-    fn valid_lean4_receipt() -> ProofKernelReceipt {
-        ProofKernelReceipt {
+    fn signed_receipt(prover: ProofKernel, prover_version: &str) -> ProofKernelReceipt {
+        let mut receipt = ProofKernelReceipt {
             receipt_id: "rcpt:lean4:0001".into(),
             horn_id: "horn:cga31:3horn:01".into(),
-            prover: ProofKernel::Lean4,
-            prover_version: "4.16.0".into(),
+            prover,
+            prover_version: prover_version.into(),
             proof_receipt_hash: sha256_hex(b"lean4-proof-artifact-0001"),
             formal_statement_sha256: sha256_hex(b"theorem cga31_3horn_filler"),
             assumptions_sha256: sha256_hex(b"axioms:[]"),
@@ -1649,7 +2120,17 @@ mod tests {
             axioms_used: vec![],
             sorry_or_admit_count: 0,
             retracted_dependencies: vec![],
-        }
+            ten_gate_certificate: Some(TenGateCertificate::all_pass()),
+            ci_attestation: None,
+        };
+        receipt
+            .sign_ci_attestation_mldsa65(PROVER_CI_KEY_ID, &PROVER_CI_SEED)
+            .expect("prover-CI signing must succeed");
+        receipt
+    }
+
+    fn valid_lean4_receipt() -> ProofKernelReceipt {
+        signed_receipt(ProofKernel::Lean4, "4.14.0")
     }
 
     fn valid_empirical_receipt() -> EmpiricalReceipt {
@@ -1715,6 +2196,29 @@ mod tests {
     }
 
     #[test]
+    fn test_strict_default_pins_match_hanzo_proofs_versions() {
+        let root = TrustRoot::strict_default(["did:hanzo:steward:alice".to_string()], 1);
+        assert_eq!(
+            root.pinned_kernels.get(&ProofKernel::Lean4).map(String::as_str),
+            Some("4.14.0")
+        );
+        assert_eq!(
+            root.pinned_kernels.get(&ProofKernel::Z3).map(String::as_str),
+            Some("5.5.0")
+        );
+        assert_eq!(
+            root.pinned_kernels
+                .get(&ProofKernel::CubicalAgda)
+                .map(String::as_str),
+            Some("2.7.0")
+        );
+        assert_eq!(
+            root.pinned_kernels.get(&ProofKernel::Rocq).map(String::as_str),
+            Some("9.0.0")
+        );
+    }
+
+    #[test]
     fn test_never_promotes_neural_plausibility_to_formally_verified() {
         let root = default_trust_root();
         let mut bundle = base_bundle("cand-neural-only");
@@ -1737,26 +2241,23 @@ mod tests {
     }
 
     #[test]
-    fn test_formally_verified_requires_pinned_kernel_hash_and_zero_axioms() {
+    fn test_formally_verified_requires_pinned_kernel_attestation_and_ten_gates() {
         let root = default_trust_root();
 
-        // Valid Lean 4 zero-axiom receipt -> FormallyVerified.
+        // Valid Lean 4.14.0 zero-axiom signed receipt with 10/10 gates -> FormallyVerified.
         let mut ok_bundle = base_bundle("cand-lean4-ok");
         ok_bundle.proof_receipt = Some(valid_lean4_receipt());
         let ok_decision = AcceptanceBoundary::evaluate(&ok_bundle, &root);
         assert_eq!(ok_decision.verdict, EpistemicVerdict::FormallyVerified);
         assert!(ok_decision.allow_formal_promotion);
 
-        // Valid Z3 and Cubical Agda receipts also pass.
+        // Valid Z3 5.5.0 and Cubical Agda 2.7.0 signed receipts also pass.
         for (kernel, ver) in [
-            (ProofKernel::Z3, "4.13.4"),
+            (ProofKernel::Z3, "5.5.0"),
             (ProofKernel::CubicalAgda, "2.7.0"),
         ] {
             let mut b = base_bundle("cand-prover-ok");
-            let mut r = valid_lean4_receipt();
-            r.prover = kernel;
-            r.prover_version = ver.into();
-            b.proof_receipt = Some(r);
+            b.proof_receipt = Some(signed_receipt(kernel, ver));
             assert_eq!(
                 AcceptanceBoundary::evaluate(&b, &root).verdict,
                 EpistemicVerdict::FormallyVerified
@@ -1767,6 +2268,8 @@ mod tests {
         let mut axiom_bundle = base_bundle("cand-unapproved-axiom");
         let mut r_ax = valid_lean4_receipt();
         r_ax.axioms_used = vec!["Classical.choice".into()];
+        r_ax.sign_ci_attestation_mldsa65(PROVER_CI_KEY_ID, &PROVER_CI_SEED)
+            .unwrap();
         axiom_bundle.proof_receipt = Some(r_ax);
         assert_eq!(
             AcceptanceBoundary::evaluate(&axiom_bundle, &root).verdict,
@@ -1777,6 +2280,9 @@ mod tests {
         let mut sorry_bundle = base_bundle("cand-sorry");
         let mut r_sorry = valid_lean4_receipt();
         r_sorry.sorry_or_admit_count = 1;
+        r_sorry
+            .sign_ci_attestation_mldsa65(PROVER_CI_KEY_ID, &PROVER_CI_SEED)
+            .unwrap();
         sorry_bundle.proof_receipt = Some(r_sorry);
         assert_eq!(
             AcceptanceBoundary::evaluate(&sorry_bundle, &root).verdict,
@@ -1793,15 +2299,143 @@ mod tests {
             EpistemicVerdict::Unverified
         );
 
-        // Unpinned kernel version -> Unverified.
-        let mut unpinned_bundle = base_bundle("cand-unpinned-kernel");
-        let mut r_ver = valid_lean4_receipt();
-        r_ver.prover_version = "4.99.0-unpinned".into();
-        unpinned_bundle.proof_receipt = Some(r_ver);
+        // Wrong / drifted Lean version (4.16.0 or 4.99.0) -> rejected fail-closed!
+        for bad_ver in ["4.16.0", "4.99.0-unpinned"] {
+            let bad_receipt = signed_receipt(ProofKernel::Lean4, bad_ver);
+            assert_eq!(
+                bad_receipt.validate(&root),
+                Err(FormalReceiptRejection::UnpinnedOrMismatchedKernel {
+                    prover: ProofKernel::Lean4,
+                    got: bad_ver.into(),
+                    expected: Some("4.14.0".into()),
+                })
+            );
+            let mut unpinned_bundle = base_bundle("cand-unpinned-kernel");
+            unpinned_bundle.proof_receipt = Some(bad_receipt);
+            assert_eq!(
+                AcceptanceBoundary::evaluate(&unpinned_bundle, &root).verdict,
+                EpistemicVerdict::Unverified
+            );
+        }
+    }
+
+    #[test]
+    fn test_negative_controls_unsigned_and_tampered_proof_receipts_rejected() {
+        let root = default_trust_root();
+
+        // 1. Unsigned receipt (raw caller booleans = true, ci_attestation = None) -> rejected.
+        let mut unsigned = valid_lean4_receipt();
+        unsigned.ci_attestation = None;
         assert_eq!(
-            AcceptanceBoundary::evaluate(&unpinned_bundle, &root).verdict,
+            unsigned.validate(&root),
+            Err(FormalReceiptRejection::MissingCiAttestation)
+        );
+        let mut b_unsigned = base_bundle("cand-unsigned");
+        b_unsigned.proof_receipt = Some(unsigned);
+        assert_eq!(
+            AcceptanceBoundary::evaluate(&b_unsigned, &root).verdict,
             EpistemicVerdict::Unverified
         );
+
+        // 2. Receipt signed by an unpinned / rogue prover-CI key -> rejected.
+        let mut rogue = valid_lean4_receipt();
+        rogue
+            .sign_ci_attestation_mldsa65("prover-ci:rogue", &ROGUE_CI_SEED)
+            .unwrap();
+        assert_eq!(
+            rogue.validate(&root),
+            Err(FormalReceiptRejection::UnknownProverCiKey {
+                key_id: "prover-ci:rogue".into()
+            })
+        );
+
+        // 3. Receipt claiming pinned key_id but signed with wrong private key -> rejected.
+        let mut wrong_key = valid_lean4_receipt();
+        wrong_key
+            .sign_ci_attestation_mldsa65(PROVER_CI_KEY_ID, &ROGUE_CI_SEED)
+            .unwrap();
+        assert!(matches!(
+            wrong_key.validate(&root),
+            Err(FormalReceiptRejection::InvalidCiAttestationSignature { .. })
+        ));
+
+        // 4. Receipt with hex-only 64-char fake signature -> rejected.
+        let mut hex_fake = valid_lean4_receipt();
+        hex_fake.ci_attestation = Some(ProverCiAttestation {
+            key_id: PROVER_CI_KEY_ID.into(),
+            signature_alg: "ML-DSA-65".into(),
+            signature_hex: sha256_hex(b"fake-prover-ci-digest"),
+        });
+        assert!(matches!(
+            hex_fake.validate(&root),
+            Err(FormalReceiptRejection::InvalidCiAttestationSignature { .. })
+        ));
+
+        // 5. Caller flips a field after CI signed (e.g. proof_receipt_hash or gate bit) -> rejected!
+        let mut tampered_after_sign = valid_lean4_receipt();
+        tampered_after_sign.proof_receipt_hash = sha256_hex(b"swapped-artifact-after-signing");
+        assert!(matches!(
+            tampered_after_sign.validate(&root),
+            Err(FormalReceiptRejection::InvalidCiAttestationSignature { .. })
+        ));
+
+        // 6. Missing 10-gate certificate -> rejected.
+        let mut missing_cert = valid_lean4_receipt();
+        missing_cert.ten_gate_certificate = None;
+        assert_eq!(
+            missing_cert.validate(&root),
+            Err(FormalReceiptRejection::MissingTenGateCertificate)
+        );
+    }
+
+    #[test]
+    fn test_negative_control_every_single_one_of_ten_gates_false_rejected() {
+        let root = default_trust_root();
+        assert_eq!(TenGateCertificate::MANDATORY_GATE_COUNT, 10);
+
+        for gate_idx in 0..10 {
+            let mut cert = TenGateCertificate::all_pass();
+            match gate_idx {
+                0 => cert.g1_zero_sorry_or_admit = false,
+                1 => cert.g2_zero_unapproved_axioms = false,
+                2 => cert.g3_exact_symbol_correspondence = false,
+                3 => cert.g4_negative_controls_passed = false,
+                4 => cert.g5_non_vacuity_witnessed = false,
+                5 => cert.g6_secondary_prover_crosscheck = false,
+                6 => cert.g7_epistemic_separation_verified = false,
+                7 => cert.g8_reproducible_offline_build = false,
+                8 => cert.g9_dependency_graph_clean = false,
+                9 => cert.g10_pinned_kernel_sandbox_verified = false,
+                _ => unreachable!(),
+            }
+            assert!(!cert.all_passed());
+            assert_eq!(cert.failed_gates().len(), 1);
+
+            let mut receipt = valid_lean4_receipt();
+            receipt.ten_gate_certificate = Some(cert.clone());
+            receipt
+                .sign_ci_attestation_mldsa65(PROVER_CI_KEY_ID, &PROVER_CI_SEED)
+                .unwrap();
+
+            assert_eq!(
+                receipt.validate(&root),
+                Err(FormalReceiptRejection::IncompleteTenGateCertificate(
+                    cert.failed_gates()
+                )),
+                "gate index {gate_idx} set to false must fail closed"
+            );
+
+            // Even if caller flips the gate back to true locally without re-signing,
+            // the Prover-CI ML-DSA-65 signature rejects the tampered boolean!
+            receipt.ten_gate_certificate = Some(TenGateCertificate::all_pass());
+            assert!(
+                matches!(
+                    receipt.validate(&root),
+                    Err(FormalReceiptRejection::InvalidCiAttestationSignature { .. })
+                ),
+                "flipping gate {gate_idx} to true after signing must fail ML-DSA-65 verification"
+            );
+        }
     }
 
     #[test]
@@ -1879,7 +2513,7 @@ mod tests {
             "U_0",
             "node-0123456789abcdef",
             ProofKernel::Lean4,
-            "4.16.0",
+            "4.14.0",
             &[("U_01", &edge_ab), ("U_02", &edge_ac), ("U_012", &triple_abc)],
         );
         let p_b = sample_patch(
@@ -1893,7 +2527,7 @@ mod tests {
             "U_2",
             "node-0011223344556677",
             ProofKernel::Z3,
-            "4.13.4",
+            "5.5.0",
             &[("U_02", &edge_ac), ("U_12", &edge_bc), ("U_012", &triple_abc)],
         );
 
@@ -1989,7 +2623,7 @@ mod tests {
             "U_left",
             "node-aaaa1111bbbb2222",
             ProofKernel::Lean4,
-            "4.16.0",
+            "4.14.0",
             &[("U_overlap_01", &sha256_hex(b"orientation:+1"))],
         );
         let p_b = sample_patch(
@@ -2046,9 +2680,9 @@ mod tests {
     fn test_sheaf_descent_fails_closed_on_cocycle_obstruction() {
         let root = default_trust_root();
         let shared = sha256_hex(b"u_012:agree");
-        let p0 = sample_patch("U_0", "node-0000000000000001", ProofKernel::Lean4, "4.16.0", &[("U_012", &shared)]);
-        let p1 = sample_patch("U_1", "node-0000000000000002", ProofKernel::Lean4, "4.16.0", &[("U_012", &shared)]);
-        let p2 = sample_patch("U_2", "node-0000000000000003", ProofKernel::Lean4, "4.16.0", &[("U_012", &shared)]);
+        let p0 = sample_patch("U_0", "node-0000000000000001", ProofKernel::Lean4, "4.14.0", &[("U_012", &shared)]);
+        let p1 = sample_patch("U_1", "node-0000000000000002", ProofKernel::Lean4, "4.14.0", &[("U_012", &shared)]);
+        let p2 = sample_patch("U_2", "node-0000000000000003", ProofKernel::Lean4, "4.14.0", &[("U_012", &shared)]);
 
         let cover = HornCover {
             horn_id: "horn:zip0906:cover:01".into(),
@@ -2124,14 +2758,14 @@ mod tests {
     }
 
     #[test]
-    fn test_verifier_evolution_requires_monotonic_version_and_bound_steward_token() {
+    fn test_verifier_evolution_requires_real_mldsa65_signature_and_rejects_forged_hex_tokens() {
         let current = default_trust_root();
         let mut next = current.clone();
         next.version = 2;
-        next.pinned_kernels.insert(ProofKernel::Lean4, "4.17.0".into());
+        next.pinned_kernels.insert(ProofKernel::Lean4, "4.15.0".into());
         next.root_sha256 = next.compute_canonical_digest();
 
-        // Non-monotonic version (1 -> 1) -> rejected.
+        // 1. Non-monotonic version (1 -> 1) -> rejected.
         let mut non_mono_root = current.clone();
         non_mono_root.policy_bundle_sha256 = sha256_hex(b"policy-same-ver");
         non_mono_root.root_sha256 = non_mono_root.compute_canonical_digest();
@@ -2146,13 +2780,13 @@ mod tests {
             independent_audit_passed: true,
             regression_suite_passed: true,
             rollback_snapshot_hash: Some(sha256_hex(b"rollback-v1")),
-            human_authorizations: vec![HumanAuthorizationToken {
-                steward_id: "did:hanzo:steward:alice".into(),
-                target_version: 1,
-                target_root_sha256: non_mono_root.root_sha256.clone(),
-                signature_alg: "ML-DSA-65".into(),
-                token_digest_sha256: sha256_hex(b"sig-alice-1"),
-            }],
+            human_authorizations: vec![HumanAuthorizationToken::sign_mldsa65(
+                "did:hanzo:steward:alice",
+                1,
+                non_mono_root.root_sha256.clone(),
+                &ALICE_SEED,
+            )
+            .unwrap()],
         };
         assert_eq!(
             VerifierEvolutionBoundary::evaluate_update(&current, &non_mono).unwrap_err(),
@@ -2162,8 +2796,8 @@ mod tests {
             }
         );
 
-        // Forged/unrecognized steward -> rejected.
-        let forged = VerifierUpdateProposal {
+        // 2. Forged/unrecognized steward -> rejected.
+        let forged_steward = VerifierUpdateProposal {
             proposer_kind: ProposerKind::EvolutionLoop,
             proposer_id: "mugen-loop".into(),
             base_version: 1,
@@ -2174,22 +2808,98 @@ mod tests {
             independent_audit_passed: true,
             regression_suite_passed: true,
             rollback_snapshot_hash: Some(sha256_hex(b"rollback-v1")),
-            human_authorizations: vec![HumanAuthorizationToken {
-                steward_id: "did:hanzo:steward:mallory".into(),
-                target_version: 2,
-                target_root_sha256: next.root_sha256.clone(),
-                signature_alg: "ML-DSA-65".into(),
-                token_digest_sha256: sha256_hex(b"sig-mallory"),
-            }],
+            human_authorizations: vec![HumanAuthorizationToken::sign_mldsa65(
+                "did:hanzo:steward:mallory",
+                2,
+                next.root_sha256.clone(),
+                &MALLORY_SEED,
+            )
+            .unwrap()],
         };
         assert_eq!(
-            VerifierEvolutionBoundary::evaluate_update(&current, &forged).unwrap_err(),
+            VerifierEvolutionBoundary::evaluate_update(&current, &forged_steward).unwrap_err(),
             VerifierBoundaryError::UnauthorizedSteward {
                 steward_id: "did:hanzo:steward:mallory".into()
             }
         );
 
-        // Valid monotonic increment + all 7 gates + bound ML-DSA-65 human steward token -> accepted.
+        // 3. NEGATIVE CONTROL: 64-hex fake token (old format-only bypass) -> rejected!
+        let hex_only_fake = VerifierUpdateProposal {
+            proposer_kind: ProposerKind::HumanSteward,
+            proposer_id: "did:hanzo:steward:alice".into(),
+            base_version: 1,
+            proposed_root: next.clone(),
+            mutates_acceptance_criteria: true,
+            rfc_diff_ref: Some("HIP-1519#diff-04b".into()),
+            preservation_proof_hash: Some(sha256_hex(b"refinement-proof")),
+            independent_audit_passed: true,
+            regression_suite_passed: true,
+            rollback_snapshot_hash: Some(sha256_hex(b"rollback-v1")),
+            human_authorizations: vec![HumanAuthorizationToken {
+                steward_id: "did:hanzo:steward:alice".into(),
+                target_version: 2,
+                target_root_sha256: next.root_sha256.clone(),
+                signature_alg: "ML-DSA-65".into(),
+                signature_hex: sha256_hex(b"forged-64-hex-token"),
+            }],
+        };
+        assert_eq!(
+            VerifierEvolutionBoundary::evaluate_update(&current, &hex_only_fake).unwrap_err(),
+            VerifierBoundaryError::InvalidAuthorizationSignature {
+                steward_id: "did:hanzo:steward:alice".into()
+            }
+        );
+
+        // 4. NEGATIVE CONTROL: Valid ML-DSA-65 signature from WRONG steward key (Bob signs as Alice) -> rejected!
+        let wrong_key_token = HumanAuthorizationToken::sign_mldsa65(
+            "did:hanzo:steward:alice",
+            2,
+            next.root_sha256.clone(),
+            &BOB_SEED,
+        )
+        .unwrap();
+        let mut wrong_key_prop = hex_only_fake.clone();
+        wrong_key_prop.human_authorizations = vec![wrong_key_token];
+        assert_eq!(
+            VerifierEvolutionBoundary::evaluate_update(&current, &wrong_key_prop).unwrap_err(),
+            VerifierBoundaryError::InvalidAuthorizationSignature {
+                steward_id: "did:hanzo:steward:alice".into()
+            }
+        );
+
+        // 5. NEGATIVE CONTROL: Authorized steward without a pinned ML-DSA-65 public key -> rejected!
+        let keyless_root = TrustRoot::strict_default(["did:hanzo:steward:alice".to_string()], 1);
+        let mut keyless_next = keyless_root.clone();
+        keyless_next.version = 2;
+        keyless_next.policy_bundle_sha256 = sha256_hex(b"policy-v2");
+        keyless_next.root_sha256 = keyless_next.compute_canonical_digest();
+        let keyless_prop = VerifierUpdateProposal {
+            proposer_kind: ProposerKind::HumanSteward,
+            proposer_id: "did:hanzo:steward:alice".into(),
+            base_version: 1,
+            proposed_root: keyless_next.clone(),
+            mutates_acceptance_criteria: true,
+            rfc_diff_ref: Some("HIP-1519#keyless".into()),
+            preservation_proof_hash: Some(sha256_hex(b"refinement-proof")),
+            independent_audit_passed: true,
+            regression_suite_passed: true,
+            rollback_snapshot_hash: Some(sha256_hex(b"rollback-v1")),
+            human_authorizations: vec![HumanAuthorizationToken::sign_mldsa65(
+                "did:hanzo:steward:alice",
+                2,
+                keyless_next.root_sha256.clone(),
+                &ALICE_SEED,
+            )
+            .unwrap()],
+        };
+        assert_eq!(
+            VerifierEvolutionBoundary::evaluate_update(&keyless_root, &keyless_prop).unwrap_err(),
+            VerifierBoundaryError::UnauthorizedSteward {
+                steward_id: "did:hanzo:steward:alice".into()
+            }
+        );
+
+        // 6. Valid monotonic increment + all gates + real ML-DSA-65 steward signature -> accepted!
         let valid_update = VerifierUpdateProposal {
             proposer_kind: ProposerKind::HumanSteward,
             proposer_id: "did:hanzo:steward:alice".into(),
@@ -2201,19 +2911,19 @@ mod tests {
             independent_audit_passed: true,
             regression_suite_passed: true,
             rollback_snapshot_hash: Some(sha256_hex(b"rollback-v1")),
-            human_authorizations: vec![HumanAuthorizationToken {
-                steward_id: "did:hanzo:steward:alice".into(),
-                target_version: 2,
-                target_root_sha256: next.root_sha256.clone(),
-                signature_alg: "ML-DSA-65".into(),
-                token_digest_sha256: sha256_hex(b"sig-alice-v2"),
-            }],
+            human_authorizations: vec![HumanAuthorizationToken::sign_mldsa65(
+                "did:hanzo:steward:alice",
+                2,
+                next.root_sha256.clone(),
+                &ALICE_SEED,
+            )
+            .unwrap()],
         };
         let evolved = VerifierEvolutionBoundary::evaluate_update(&current, &valid_update).unwrap();
         assert_eq!(evolved.version, 2);
         assert_eq!(
             evolved.pinned_kernels.get(&ProofKernel::Lean4).map(String::as_str),
-            Some("4.17.0")
+            Some("4.15.0")
         );
     }
 

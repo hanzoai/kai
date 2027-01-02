@@ -2,15 +2,25 @@
 //! ZIP-0906 Sheaf-Descent Evidence Gluing Checker, and HIP-1519 Verifier-Evolution Trust Boundary.
 
 use kai_recipes::witness::{
-    sha256_hex, AcceptanceBoundary, EpistemicVerdict, HornCover, HumanAuthorizationToken,
-    NeuralSignal, NioVerdict, PartialWitness, ProofKernel, ProofKernelReceipt, ProposerKind,
-    TrustRoot, VerifierEvolutionBoundary, VerifierUpdateProposal, WitnessBundle,
-    WitnessVerificationRecipe, SHEAF_OVERLAP_OBSTRUCTION,
+    derive_mldsa65_verifying_key_hex, sha256_hex, AcceptanceBoundary, EpistemicVerdict, HornCover,
+    HumanAuthorizationToken, NeuralSignal, NioVerdict, PartialWitness, ProofKernel,
+    ProofKernelReceipt, ProposerKind, TenGateCertificate, TrustRoot, VerifierEvolutionBoundary,
+    VerifierUpdateProposal, WitnessBundle, WitnessVerificationRecipe, SHEAF_OVERLAP_OBSTRUCTION,
 };
 use std::collections::BTreeMap;
 
 fn main() {
-    let trust_root = TrustRoot::strict_default(["did:hanzo:steward:alice".to_string()], 1);
+    let alice_seed = [0x41u8; 32];
+    let prover_ci_seed = [0x42u8; 32];
+    let trust_root = TrustRoot::strict_default(["did:hanzo:steward:alice".to_string()], 1)
+        .with_steward_key(
+            "did:hanzo:steward:alice",
+            derive_mldsa65_verifying_key_hex(&alice_seed),
+        )
+        .with_prover_ci_key(
+            "prover-ci:demo",
+            derive_mldsa65_verifying_key_hex(&prover_ci_seed),
+        );
 
     // 1. Neural plausibility alone can never be promoted to FormallyVerified.
     let neural_only = WitnessBundle {
@@ -41,24 +51,31 @@ fn main() {
         d_neural.verdict, d_neural.allow_formal_promotion
     );
 
-    // 2. Zero-axiom Lean 4 proof receipt pinned to TrustRoot -> FormallyVerified.
+    // 2. Zero-axiom Lean 4.14.0 proof receipt pinned to TrustRoot with 10-gate cert & ML-DSA-65 CI attestation -> FormallyVerified.
+    let mut receipt = ProofKernelReceipt {
+        receipt_id: "rcpt:lean4:2026-01".into(),
+        horn_id: "horn:cga31:3horn:001".into(),
+        prover: ProofKernel::Lean4,
+        prover_version: "4.14.0".into(),
+        proof_receipt_hash: sha256_hex(b"lean4-checked-3horn-filler-v1"),
+        formal_statement_sha256: sha256_hex(b"stmt:cga31:3horn:001"),
+        assumptions_sha256: sha256_hex(b"axioms:[]"),
+        kernel_verified: true,
+        kernel_refuted: false,
+        axioms_used: vec![],
+        sorry_or_admit_count: 0,
+        retracted_dependencies: vec![],
+        ten_gate_certificate: Some(TenGateCertificate::all_pass()),
+        ci_attestation: None,
+    };
+    receipt
+        .sign_ci_attestation_mldsa65("prover-ci:demo", &prover_ci_seed)
+        .expect("prover-CI signing");
+
     let lean4_bundle = WitnessBundle {
         candidate_id: "cand-lean4-verified".into(),
         claim_summary: "Machine-checked finite 3-horn filler with zero axioms".into(),
-        proof_receipt: Some(ProofKernelReceipt {
-            receipt_id: "rcpt:lean4:2026-01".into(),
-            horn_id: "horn:cga31:3horn:001".into(),
-            prover: ProofKernel::Lean4,
-            prover_version: "4.16.0".into(),
-            proof_receipt_hash: sha256_hex(b"lean4-checked-3horn-filler-v1"),
-            formal_statement_sha256: sha256_hex(b"stmt:cga31:3horn:001"),
-            assumptions_sha256: sha256_hex(b"axioms:[]"),
-            kernel_verified: true,
-            kernel_refuted: false,
-            axioms_used: vec![],
-            sorry_or_admit_count: 0,
-            retracted_dependencies: vec![],
-        }),
+        proof_receipt: Some(receipt),
         horn_cover: None,
         empirical_receipt: None,
         obstructions: vec![],
@@ -93,7 +110,7 @@ fn main() {
                 cover_patch_id: "U_0".into(),
                 contributor_id: "node-1111222233334444".into(),
                 prover: ProofKernel::Lean4,
-                prover_version: "4.16.0".into(),
+                prover_version: "4.14.0".into(),
                 artifact_sha256: sha256_hex(b"patch-u0"),
                 assumptions_sha256: sha256_hex(b"axioms:[]"),
                 parent_receipts_merkle_root: sha256_hex(b"root"),
@@ -166,13 +183,13 @@ fn main() {
     let mut authorized = unauthorized;
     authorized.proposer_kind = ProposerKind::HumanSteward;
     authorized.proposer_id = "did:hanzo:steward:alice".into();
-    authorized.human_authorizations = vec![HumanAuthorizationToken {
-        steward_id: "did:hanzo:steward:alice".into(),
-        target_version: 2,
-        target_root_sha256: next_root.root_sha256.clone(),
-        signature_alg: "ML-DSA-65".into(),
-        token_digest_sha256: sha256_hex(b"steward-alice-ml-dsa-65-v2"),
-    }];
+    authorized.human_authorizations = vec![HumanAuthorizationToken::sign_mldsa65(
+        "did:hanzo:steward:alice",
+        2,
+        next_root.root_sha256.clone(),
+        &alice_seed,
+    )
+    .expect("steward signing")];
     let evolved = VerifierEvolutionBoundary::evaluate_update(&trust_root, &authorized)
         .expect("authorized trust root evolution must succeed");
     println!(
